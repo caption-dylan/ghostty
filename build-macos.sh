@@ -24,7 +24,7 @@ fail() {
     exit 1
 }
 
-configuration=Debug
+configuration=ReleaseLocal
 run_tests=false
 skip_core=false
 while [[ $# -gt 0 ]]; do
