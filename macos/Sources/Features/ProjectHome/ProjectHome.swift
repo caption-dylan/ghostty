@@ -147,8 +147,27 @@ enum ProjectHome {
         suffixes.filter { name.hasSuffix($0) }.max { $0.count < $1.count }
     }
 
-    static func cardRowCount(for groups: [Group]) -> Int {
-        max(2, groups.map { $0.projects.count }.max() ?? 0)
+    struct CardRow: Identifiable {
+        let groups: [Group]
+        var id: String { groups.first?.id ?? "" }
+    }
+
+    static func cardRows(for groups: [Group], columnCount: Int) -> [CardRow] {
+        let count = max(1, columnCount)
+        return stride(from: 0, to: groups.count, by: count).map { start in
+            CardRow(groups: Array(groups[start..<min(start + count, groups.count)]))
+        }
+    }
+
+    static func cardColumnCount(availableWidth: CGFloat, minimumWidth: CGFloat, spacing: CGFloat) -> Int {
+        guard availableWidth.isFinite, availableWidth > 0, minimumWidth > 0, spacing >= 0 else {
+            return 1
+        }
+        return max(1, Int((availableWidth + spacing) / (minimumWidth + spacing)))
+    }
+
+    static func reservedRepositoryRows(for group: Group) -> Int {
+        max(0, 2 - max(1, group.projects.count))
     }
 
     static func configuration() -> Configuration? {
@@ -209,6 +228,18 @@ private final class ProjectHomeModel: ObservableObject {
     @Published private(set) var actions: [ProjectHome.OpenAction] = [.root]
     private(set) var applicationURLs: [ProjectHome.OpenAction: URL] = [:]
 
+    init(
+        groups: [ProjectHome.Group] = [],
+        actions: [ProjectHome.OpenAction] = [.root],
+        configurationUnavailable: Bool = false,
+        searchText: String = ""
+    ) {
+        self.groups = groups
+        self.actions = actions
+        self.configurationUnavailable = configurationUnavailable
+        self.searchText = searchText
+    }
+
     var filteredGroups: [ProjectHome.Group] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return groups }
@@ -232,100 +263,177 @@ private final class ProjectHomeModel: ObservableObject {
     }
 }
 
+private enum ProjectHomeDesign {
+    static let pageInset: CGFloat = 16
+    static let cardInset: CGFloat = 12
+    static let cardRadius: CGFloat = 12
+    static let cardSpacing: CGFloat = 12
+    static let sectionSpacing: CGFloat = 8
+    static let rowSpacing: CGFloat = 0
+    static let actionSpacing: CGFloat = 4
+    static let actionTarget: CGFloat = 44
+    static let actionFace: CGFloat = 34
+    static let actionRadius: CGFloat = 7
+    static let minimumCardWidth: CGFloat = 356
+    static let searchRadius: CGFloat = 10
+    static let searchInset: CGFloat = 10
+    static let minimumWindowWidth: CGFloat = 480
+    static let minimumWindowHeight: CGFloat = 320
+    static let emptyStateWidth: CGFloat = 360
+    static let restingBorder: CGFloat = 0.18
+    static let hoverBorder: CGFloat = 0.65
+    static let hoverLift: CGFloat = 1
+    static let cardAnimation = Animation.easeOut(duration: 0.16)
+    static let buttonAnimation = Animation.easeOut(duration: 0.12)
+}
+
 private struct ProjectHomeView: View {
     @ObservedObject var model: ProjectHomeModel
     let openProject: (URL, ProjectHome.OpenAction) -> Void
-    @FocusState private var searchFocused: Bool
-
-    private let columns = [GridItem(.adaptive(minimum: 320), spacing: 16, alignment: .top)]
 
     var body: some View {
         let groups = model.filteredGroups
-
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField("Search projects", text: $model.searchText)
-                        .textFieldStyle(.plain)
-                        .focused($searchFocused)
-                        .accessibilityLabel("Search projects")
-                    if !model.searchText.isEmpty {
-                        Button {
-                            model.searchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Clear search")
-                    }
-                }
-                .font(.body)
-                .padding(12)
-                .modifier(ProjectHomeGlassSurface(cornerRadius: 12))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(searchFocused ? Color.accentColor : Color.secondary.opacity(0.5),
-                                      lineWidth: searchFocused ? 1.5 : 1)
-                        .allowsHitTesting(false)
-                }
-            }
-            .padding(24)
+        VStack(alignment: .leading, spacing: ProjectHomeDesign.sectionSpacing) {
+            ProjectHomeSearchField(text: $model.searchText)
+                .padding(.horizontal, ProjectHomeDesign.pageInset)
+                .padding(.top, ProjectHomeDesign.pageInset)
 
             if groups.isEmpty {
-                emptyState
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(24)
+                ProjectHomeEmptyState(
+                    configurationUnavailable: model.configurationUnavailable,
+                    searching: !model.searchText.isEmpty
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(ProjectHomeDesign.pageInset)
             } else {
-                ScrollView {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
-                        ForEach(groups) { group in
-                            ProjectHomeCard(
-                                group: group,
-                                rowCount: ProjectHome.cardRowCount(for: model.groups),
-                                actions: model.actions,
-                                openProject: openProject)
+                GeometryReader { geometry in
+                    let width = max(0, geometry.size.width - 2 * ProjectHomeDesign.pageInset)
+                    let count = ProjectHome.cardColumnCount(
+                        availableWidth: width,
+                        minimumWidth: ProjectHomeDesign.minimumCardWidth,
+                        spacing: ProjectHomeDesign.cardSpacing
+                    )
+                    let rows = ProjectHome.cardRows(for: groups, columnCount: count)
+
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: ProjectHomeDesign.cardSpacing) {
+                            ForEach(rows) { row in
+                                ProjectHomeCardRowLayout(columns: count, availableWidth: width) {
+                                    ForEach(row.groups) { group in
+                                        ProjectHomeCard(group: group, actions: model.actions, openProject: openProject)
+                                    }
+                                }
+                            }
                         }
+                        .padding(.horizontal, ProjectHomeDesign.pageInset)
+                        .padding(.top, ProjectHomeDesign.sectionSpacing)
+                        .padding(.bottom, ProjectHomeDesign.pageInset)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 8)
-                    .padding(.bottom, 24)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .frame(minWidth: 480, minHeight: 320)
+        .frame(minWidth: ProjectHomeDesign.minimumWindowWidth, minHeight: ProjectHomeDesign.minimumWindowHeight)
+    }
+}
+
+/// Equalize only cards on the same visual row. Measuring intrinsic content
+/// avoids clipping larger text or reserving a third row for unrelated cards.
+private struct ProjectHomeCardRowLayout: Layout {
+    let columns: Int
+    let availableWidth: CGFloat
+
+    private var cellWidth: CGFloat {
+        max(0, (availableWidth - CGFloat(columns - 1) * ProjectHomeDesign.cardSpacing) / CGFloat(columns))
     }
 
-    private var emptyState: some View {
-        VStack(spacing: 12) {
-            Image(systemName: model.configurationUnavailable ? "folder.badge.questionmark" : "magnifyingglass")
-                .font(.system(size: 32, weight: .regular))
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let height = subviews.map {
+            $0.sizeThatFits(ProposedViewSize(width: cellWidth, height: nil)).height
+        }.max() ?? 0
+        return CGSize(width: availableWidth, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (index, subview) in subviews.enumerated() {
+            subview.place(
+                at: CGPoint(x: bounds.minX + CGFloat(index) * (cellWidth + ProjectHomeDesign.cardSpacing),
+                            y: bounds.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: cellWidth, height: bounds.height)
+            )
+        }
+    }
+}
+
+private struct ProjectHomeSearchField: View {
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: ProjectHomeDesign.sectionSpacing) {
+            Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
-            Text(model.configurationUnavailable ? "Project folder unavailable" : "No projects found")
+                .accessibilityHidden(true)
+            TextField("Search projects", text: $text)
+                .textFieldStyle(.plain)
+                .focused($focused)
+                .accessibilityLabel("Search projects")
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+                .help("Clear search")
+            }
+        }
+        .font(.body)
+        .padding(ProjectHomeDesign.searchInset)
+        .modifier(ProjectHomeGlassSurface(cornerRadius: ProjectHomeDesign.searchRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: ProjectHomeDesign.searchRadius)
+                .strokeBorder(focused ? Color.accentColor : Color.secondary.opacity(0.5),
+                              lineWidth: focused ? 1.5 : 1)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+private struct ProjectHomeEmptyState: View {
+    let configurationUnavailable: Bool
+    let searching: Bool
+
+    var body: some View {
+        VStack(spacing: ProjectHomeDesign.cardSpacing) {
+            Image(systemName: configurationUnavailable ? "folder.badge.questionmark" : "magnifyingglass")
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(configurationUnavailable ? "Project folder unavailable" : "No projects found")
                 .font(.headline)
-            Text(model.configurationUnavailable
-                     ? "Set macos-project-home-directory to an existing directory and reload the configuration."
-                     : (model.searchText.isEmpty ? "No matching project directories" : "No search results"))
+            Text(configurationUnavailable
+                 ? "Set macos-project-home-directory to an existing directory and reload the configuration."
+                 : (searching ? "No search results" : "No matching project directories"))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 360)
+                .frame(maxWidth: ProjectHomeDesign.emptyStateWidth)
         }
     }
 }
 
 private struct ProjectHomeCard: View {
     let group: ProjectHome.Group
-    let rowCount: Int
     let actions: [ProjectHome.OpenAction]
     let openProject: (URL, ProjectHome.OpenAction) -> Void
-
-    private let rowHeight: CGFloat = 36
-    private let rowSpacing: CGFloat = 8
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var projects: [ProjectHome.Project] {
         group.projects.sorted {
@@ -334,62 +442,216 @@ private struct ProjectHomeCard: View {
         }
     }
 
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: ProjectHomeDesign.cardRadius)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(group.name, systemImage: "folder.fill")
-                .font(.headline)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help(group.name)
-                .frame(height: 24, alignment: .leading)
+        VStack(alignment: .leading, spacing: ProjectHomeDesign.sectionSpacing) {
+            Label {
+                Text(group.name)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .layoutPriority(1)
+            } icon: {
+                Image(systemName: "folder.fill")
+                    .foregroundStyle(hovered ? Color.accentColor : Color.secondary)
+            }
+            .font(.headline)
+            .help(group.name)
+            .accessibilityAddTraits(.isHeader)
 
             Divider()
 
-            VStack(alignment: .leading, spacing: rowSpacing) {
+            VStack(alignment: .leading, spacing: ProjectHomeDesign.rowSpacing) {
                 if projects.isEmpty {
                     Text("No matching project directories")
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                        .frame(height: rowHeight, alignment: .leading)
+                        .frame(minHeight: ProjectHomeDesign.actionTarget, alignment: .leading)
                 } else {
                     ForEach(projects) { project in
-                        projectRow(project)
+                        ProjectHomeRepositoryRow(project: project, actions: actions, openProject: openProject)
                     }
                 }
-            }
-            .frame(height: CGFloat(rowCount) * rowHeight + CGFloat(rowCount - 1) * rowSpacing,
-                   alignment: .topLeading)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(ProjectHomeGlassSurface(cornerRadius: 16))
-    }
 
-    private func projectRow(_ project: ProjectHome.Project) -> some View {
-        HStack(spacing: 6) {
-            Text(project.roleTitle)
-                .font(.system(size: 13, weight: .medium))
-                .lineLimit(1)
-                .help(project.url.path)
-                .accessibilityLabel(project.name)
-            Spacer(minLength: 0)
-            ForEach(actions) { action in
-                Button {
-                    openProject(project.url, action)
-                } label: {
-                    Image(systemName: action.symbol)
-                        .font(.system(size: 14, weight: .medium))
-                        .frame(width: 18, height: 22)
+                // Reserve only the usual two repository rows. Extra directories
+                // can grow their own visual row, not every card on the page.
+                ForEach(0..<ProjectHome.reservedRepositoryRows(for: group), id: \.self) { _ in
+                    Color.clear
+                        .frame(height: ProjectHomeDesign.actionTarget)
+                        .accessibilityHidden(true)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help("\(action.title) — \(project.url.path)")
-                .accessibilityLabel("\(project.name): \(action.title)")
             }
         }
-        .frame(height: rowHeight)
+        .padding(ProjectHomeDesign.cardInset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .modifier(ProjectHomeGlassSurface(cornerRadius: ProjectHomeDesign.cardRadius))
+        .overlay {
+            shape.fill(Color.primary.opacity(hovered ? 0.055 : 0))
+                .allowsHitTesting(false)
+        }
+        .overlay {
+            shape.strokeBorder(
+                hovered ? Color.accentColor.opacity(ProjectHomeDesign.hoverBorder)
+                    : Color.primary.opacity(contrast == .increased ? 0.5 : ProjectHomeDesign.restingBorder),
+                lineWidth: hovered || contrast == .increased ? 1.5 : 1
+            )
+            .allowsHitTesting(false)
+        }
+        .shadow(color: Color.black.opacity(hovered ? 0.12 : 0),
+                radius: hovered ? 4 : 0, x: 0, y: hovered ? 2 : 0)
+        .offset(y: hovered && !reduceMotion ? -ProjectHomeDesign.hoverLift : 0)
+        .contentShape(shape)
+        .onHover { hovered = $0 }
+        .animation(reduceMotion ? nil : ProjectHomeDesign.cardAnimation, value: hovered)
     }
 }
+
+private struct ProjectHomeRepositoryRow: View {
+    let project: ProjectHome.Project
+    let actions: [ProjectHome.OpenAction]
+    let openProject: (URL, ProjectHome.OpenAction) -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: ProjectHomeDesign.sectionSpacing) {
+                roleLabel.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                actionButtons
+            }
+            VStack(alignment: .leading, spacing: ProjectHomeDesign.actionSpacing) {
+                roleLabel
+                actionButtons
+            }
+        }
+        .frame(minHeight: ProjectHomeDesign.actionTarget, alignment: .leading)
+    }
+
+    private var roleLabel: some View {
+        Text(project.roleTitle)
+            .font(.callout.weight(.medium))
+            .foregroundStyle(.primary)
+            .help(project.url.path)
+            .accessibilityLabel(project.name)
+    }
+
+    private var actionButtons: some View {
+        HStack(spacing: ProjectHomeDesign.actionSpacing) {
+            ForEach(actions) { action in
+                ProjectHomeActionButton(project: project, action: action) {
+                    openProject(project.url, action)
+                }
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+private struct ProjectHomeActionButton: View {
+    let project: ProjectHome.Project
+    let action: ProjectHome.OpenAction
+    let perform: () -> Void
+    @State private var hovered = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Button(action: perform) {
+            Image(systemName: action.symbol)
+                .font(.body.weight(.medium))
+        }
+        .buttonStyle(ProjectHomeActionButtonStyle(hovered: hovered, focused: focused))
+        .focused($focused)
+        .onHover { hovered = $0 }
+        .help("\(action.title) — \(project.url.path)")
+        .accessibilityLabel("\(project.name): \(action.title)")
+    }
+}
+
+private struct ProjectHomeActionButtonStyle: ButtonStyle {
+    let hovered: Bool
+    let focused: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let highlighted = enabled && (hovered || focused || configuration.isPressed)
+        let shape = RoundedRectangle(cornerRadius: ProjectHomeDesign.actionRadius)
+        configuration.label
+            .foregroundStyle(enabled ? Color.primary : Color.secondary)
+            .frame(minWidth: ProjectHomeDesign.actionFace, minHeight: ProjectHomeDesign.actionFace)
+            .background(
+                highlighted ? Color.accentColor.opacity(configuration.isPressed ? 0.38 : 0.22)
+                    : Color.primary.opacity(0.075),
+                in: shape
+            )
+            .overlay {
+                shape.strokeBorder(highlighted ? Color.accentColor : Color.clear,
+                                   lineWidth: focused ? 2 : 1)
+                    .allowsHitTesting(false)
+            }
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .frame(minWidth: ProjectHomeDesign.actionTarget, minHeight: ProjectHomeDesign.actionTarget)
+            .contentShape(Rectangle())
+            .animation(reduceMotion ? nil : ProjectHomeDesign.buttonAnimation, value: highlighted)
+            .animation(reduceMotion ? nil : ProjectHomeDesign.buttonAnimation, value: configuration.isPressed)
+    }
+}
+
+#if DEBUG && compiler(>=5.9)
+private enum ProjectHomePreviewData {
+    static func project(_ name: String, _ suffix: String) -> ProjectHome.Project {
+        .init(name: name + suffix, url: URL(fileURLWithPath: "/Projects/\(name)/\(name)\(suffix)"), suffix: suffix)
+    }
+
+    static let groups: [ProjectHome.Group] = [
+        .init(name: "Axicore", projects: [project("Axicore", "-api"), project("Axicore", "-admin-api")]),
+        .init(name: "Payments", projects: [project("Payments", "-api")]),
+        .init(name: "International Customer Operations and Reporting", projects: [
+            project("Operations", "-api"), project("Operations", "-admin-api"), project("Operations", "-web")
+        ]),
+        .init(name: "Analytics", projects: [project("Analytics", "-api")]),
+    ]
+
+    static func page(groups: [ProjectHome.Group] = ProjectHomePreviewData.groups, unavailable: Bool = false,
+                     search: String = "") -> some View {
+        ProjectHomeView(
+            model: ProjectHomeModel(groups: groups, actions: ProjectHome.OpenAction.allCases,
+                                    configurationUnavailable: unavailable, searchText: search),
+            openProject: { _, _ in }
+        )
+    }
+}
+
+#Preview("Projects — Light") {
+    ProjectHomePreviewData.page()
+        .frame(width: 820, height: 520)
+        .preferredColorScheme(.light)
+}
+
+#Preview("Projects — Dark") {
+    ProjectHomePreviewData.page()
+        .frame(width: 820, height: 520)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Projects — Narrow / Large Text") {
+    ProjectHomePreviewData.page()
+        .environment(\.sizeCategory, .accessibilityExtraExtraExtraLarge)
+        .frame(width: 480, height: 600)
+}
+
+#Preview("Projects — Empty") {
+    ProjectHomePreviewData.page(groups: [], unavailable: false, search: "missing")
+        .frame(width: 480, height: 320)
+}
+
+#Preview("Projects — Folder Unavailable") {
+    ProjectHomePreviewData.page(groups: [], unavailable: true)
+        .frame(width: 480, height: 320)
+}
+#endif
 
 private struct ProjectHomeGlassSurface: ViewModifier {
     var cornerRadius: CGFloat
