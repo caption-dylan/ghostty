@@ -14,6 +14,19 @@ import Testing
         #expect(ProjectHome.configuration(from: config) == nil)
     }
 
+    @Test func removingDirectoryOnReloadDisablesHome() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let config = try TemporaryConfig("macos-project-home-directory = \(root.path)")
+        #expect(ProjectHome.configuration(from: config) != nil)
+
+        try config.reload("")
+        #expect(config.loaded)
+        #expect(ProjectHome.configuration(from: config) == nil)
+    }
+
     @Test func scansOnlyMatchingSecondLevelDirectories() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

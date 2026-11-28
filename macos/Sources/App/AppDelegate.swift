@@ -847,10 +847,12 @@ class AppDelegate: NSObject,
         // Config could change keybindings, so update everything that depends on that
         DispatchQueue.main.async {
             self.syncMenuShortcuts(config)
+            // The app's config is replaced after this notification returns.
+            // Refresh project windows only once the new config is available.
+            NSApp.windows.compactMap { $0 as? TerminalWindow }.forEach { $0.refreshProjectHomeAccessory() }
+            ProjectHomeController.refreshAll()
         }
         TerminalController.all.forEach { $0.relabelTabs() }
-        NSApp.windows.compactMap { $0 as? TerminalWindow }.forEach { $0.refreshProjectHomeAccessory() }
-        ProjectHomeController.refreshAll()
 
         // Update our badge since config can change what we show.
         syncDockBadge()
