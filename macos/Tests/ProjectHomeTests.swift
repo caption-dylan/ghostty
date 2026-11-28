@@ -70,16 +70,32 @@ import Testing
                 == [.root, .test, .master, .sourcetree, .idea])
     }
 
-    @Test func cardsReserveTheSameNumberOfRows() {
+    @Test func cardsReserveOnlyMissingStandardRows() {
         let api = ProjectHome.Project(name: "foo-api", url: URL(fileURLWithPath: "/foo-api"), suffix: "-api")
         let admin = ProjectHome.Project(name: "foo-admin-api", url: URL(fileURLWithPath: "/foo-admin-api"), suffix: "-admin-api")
         let legacy = ProjectHome.Project(name: "foo-admin", url: URL(fileURLWithPath: "/foo-admin"), suffix: "-admin")
-        #expect(ProjectHome.cardRowCount(for: []) == 2)
-        #expect(ProjectHome.cardRowCount(for: [.init(name: "foo", projects: [api])]) == 2)
-        #expect(ProjectHome.cardRowCount(for: [
-            .init(name: "foo", projects: [api, admin, legacy]),
-            .init(name: "bar", projects: [api]),
-        ]) == 3)
+        #expect(ProjectHome.reservedRepositoryRows(for: .init(name: "empty", projects: [])) == 1)
+        #expect(ProjectHome.reservedRepositoryRows(for: .init(name: "single", projects: [api])) == 1)
+        #expect(ProjectHome.reservedRepositoryRows(for: .init(name: "pair", projects: [api, admin])) == 0)
+        #expect(ProjectHome.reservedRepositoryRows(for: .init(name: "extra", projects: [api, admin, legacy])) == 0)
+    }
+
+    @Test func cardsAreGroupedByVisualRow() {
+        let groups = ["A", "B", "C", "D", "E"].map { ProjectHome.Group(name: $0, projects: []) }
+        #expect(ProjectHome.cardRows(for: groups, columnCount: 2).map { $0.groups.map(\.name) }
+                == [["A", "B"], ["C", "D"], ["E"]])
+        #expect(ProjectHome.cardRows(for: Array(groups.dropFirst()), columnCount: 3).map { $0.groups.map(\.name) }
+                == [["B", "C", "D"], ["E"]])
+        #expect(ProjectHome.cardRows(for: [], columnCount: 2).isEmpty)
+        #expect(ProjectHome.cardRows(for: groups, columnCount: 0).count == groups.count)
+    }
+
+    @Test func cardColumnsAdaptToAvailableWidth() {
+        #expect(ProjectHome.cardColumnCount(availableWidth: 355, minimumWidth: 356, spacing: 12) == 1)
+        #expect(ProjectHome.cardColumnCount(availableWidth: 723, minimumWidth: 356, spacing: 12) == 1)
+        #expect(ProjectHome.cardColumnCount(availableWidth: 724, minimumWidth: 356, spacing: 12) == 2)
+        #expect(ProjectHome.cardColumnCount(availableWidth: 1092, minimumWidth: 356, spacing: 12) == 3)
+        #expect(ProjectHome.cardColumnCount(availableWidth: 0, minimumWidth: 356, spacing: 12) == 1)
     }
 
     @Test func customSuffixesReplaceDefaults() throws {
