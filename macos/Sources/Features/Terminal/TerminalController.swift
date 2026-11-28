@@ -239,6 +239,21 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         } ?? lastMain ?? all.last
     }
 
+    /// Prefer the selected Projects or terminal window for menu, Finder and Dock tab requests.
+    /// Projects can remain open after every terminal in its group has been closed.
+    static var preferredTabParent: NSWindow? {
+        func canParentTab(_ window: NSWindow) -> Bool {
+            window.windowController is TerminalController || window.windowController is ProjectHomeController
+        }
+
+        for window in [NSApp.keyWindow, NSApp.mainWindow].compactMap({ $0 }) {
+            if canParentTab(window) { return window }
+        }
+        return NSApp.orderedWindows.first(where: canParentTab)
+            ?? NSApp.windows.first(where: { $0.isMiniaturized && canParentTab($0) })
+            ?? preferredParent?.window
+    }
+
     // The last controller to be main. We use this when paired with "preferredParent"
     // to find the preferred window to attach new tabs, perform actions, etc. We
     // always prefer the main window but if there isn't any (because we're triggered
@@ -421,16 +436,17 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         from parent: NSWindow? = nil,
         withBaseConfig baseConfig: Ghostty.SurfaceConfiguration? = nil
     ) -> TerminalController? {
-        // Making sure that we're dealing with a TerminalController. If not,
-        // then we just create a new window.
+        // Projects is a genuine native tab, even without a terminal surface.
         guard let parent,
-              let parentController = parent.windowController as? TerminalController else {
+              parent.windowController is TerminalController || parent.windowController is ProjectHomeController else {
             return newWindow(ghostty, withBaseConfig: baseConfig, withParent: parent)
         }
+        let parentController = (parent.windowController as? TerminalController)
+            ?? parent.tabGroup?.windows.compactMap { $0.windowController as? TerminalController }.first
 
         // If our parent is in non-native fullscreen, then new tabs do not work.
         // See: https://github.com/mitchellh/ghostty/issues/392
-        if let fullscreenStyle = parentController.fullscreenStyle,
+        if let fullscreenStyle = parentController?.fullscreenStyle,
            fullscreenStyle.isFullscreen && !fullscreenStyle.supportsTabs {
             let alert = NSAlert()
             alert.messageText = "Cannot Create New Tab"
@@ -443,7 +459,9 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
 
         // Create a new window and add it to the parent
         let controller = TerminalController.init(ghostty, withBaseConfig: baseConfig)
-        controller.isBackgroundOpaque = parentController.isBackgroundOpaque
+        if let parentController {
+            controller.isBackgroundOpaque = parentController.isBackgroundOpaque
+        }
         guard let window = controller.window else { return controller }
 
         // If the parent is miniaturized, then macOS exhibits really strange behaviors
@@ -524,7 +542,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         }
 
         // Setup our undo
-        if let undoManager = parentController.undoManager {
+        if let undoManager = parentController?.undoManager ?? controller.undoManager {
             undoManager.setActionName("New Tab")
             undoManager.registerUndo(
                 withTarget: controller,

@@ -50,6 +50,38 @@ import Testing
         ])
     }
 
+    @Test func roleTitlesUseLongestMatchingSuffix() throws {
+        let suffixes = ["-api", "-admin", "-admin-api"]
+        let suffix = try #require(ProjectHome.matchingSuffix(for: "foo-admin-api", suffixes: suffixes))
+        let project = ProjectHome.Project(name: "foo-admin-api",
+                                         url: URL(fileURLWithPath: "/foo-admin-api"), suffix: suffix)
+        #expect(project.roleTitle == "Admin-Api")
+        #expect(ProjectHome.matchingSuffix(for: "foo-api", suffixes: suffixes) == "-api")
+        #expect(ProjectHome.matchingSuffix(for: "foo-other", suffixes: suffixes) == nil)
+    }
+
+    @Test func unavailableToolsHideTheirActions() {
+        #expect(ProjectHome.availableActions(gitAvailable: false, applicationURLs: [:]) == [.root])
+        #expect(ProjectHome.availableActions(gitAvailable: true, applicationURLs: [:]) == [.root, .test, .master])
+        let sourceTree = URL(fileURLWithPath: "/Applications/Sourcetree.app")
+        let idea = URL(fileURLWithPath: "/Applications/IntelliJ IDEA.app")
+        #expect(ProjectHome.availableActions(gitAvailable: false, applicationURLs: [.sourcetree: sourceTree]) == [.root, .sourcetree])
+        #expect(ProjectHome.availableActions(gitAvailable: true, applicationURLs: [.sourcetree: sourceTree, .idea: idea])
+                == [.root, .test, .master, .sourcetree, .idea])
+    }
+
+    @Test func cardsReserveTheSameNumberOfRows() {
+        let api = ProjectHome.Project(name: "foo-api", url: URL(fileURLWithPath: "/foo-api"), suffix: "-api")
+        let admin = ProjectHome.Project(name: "foo-admin-api", url: URL(fileURLWithPath: "/foo-admin-api"), suffix: "-admin-api")
+        let legacy = ProjectHome.Project(name: "foo-admin", url: URL(fileURLWithPath: "/foo-admin"), suffix: "-admin")
+        #expect(ProjectHome.cardRowCount(for: []) == 2)
+        #expect(ProjectHome.cardRowCount(for: [.init(name: "foo", projects: [api])]) == 2)
+        #expect(ProjectHome.cardRowCount(for: [
+            .init(name: "foo", projects: [api, admin, legacy]),
+            .init(name: "bar", projects: [api]),
+        ]) == 3)
+    }
+
     @Test func customSuffixesReplaceDefaults() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
