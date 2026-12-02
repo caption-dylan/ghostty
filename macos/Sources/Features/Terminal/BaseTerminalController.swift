@@ -106,6 +106,19 @@ class BaseTerminalController: NSWindowController,
         didSet { applyTitleToWindow() }
     }
 
+    /// The original Projects group, independent of the current shell or split.
+    var projectName: String? {
+        didSet {
+            applyTitleToWindow()
+            window?.invalidateRestorableState()
+        }
+    }
+
+    /// The editable part of the title, without the fixed project prefix.
+    var editableTabTitle: String {
+        titleOverride ?? (projectName == nil ? window?.title ?? lastComputedTitle : lastComputedTitle)
+    }
+
     /// The last computed title from the focused surface (without the override).
     private var lastComputedTitle: String = "👻"
 
@@ -433,7 +446,7 @@ class BaseTerminalController: NSWindowController,
         alert.alertStyle = .informational
 
         let textField = NSTextField(frame: NSRect(x: 0, y: 0, width: 250, height: 24))
-        textField.stringValue = titleOverride ?? window.title
+        textField.stringValue = editableTabTitle
         alert.accessoryView = textField
 
         alert.addButton(withTitle: "OK")
@@ -916,14 +929,16 @@ class BaseTerminalController: NSWindowController,
     private func applyTitleToWindow() {
         guard let window else { return }
 
+        let title: String
         if let titleOverride {
-            window.title = computeTitle(
+            title = computeTitle(
                 title: titleOverride,
                 bell: focusedSurface?.bell ?? false)
-            return
+        } else {
+            title = lastComputedTitle
         }
 
-        window.title = lastComputedTitle
+        window.title = ProjectHome.tabTitle(projectName: projectName, title: title)
     }
 
     func pwdDidChange(to: URL?) {

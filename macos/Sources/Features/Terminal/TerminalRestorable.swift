@@ -76,6 +76,9 @@ final class TerminalRestorableState: TerminalRestorable {
     var titleOverride: String? {
         internalState.titleOverride
     }
+    var projectName: String? {
+        internalState.projectName
+    }
 
     /// Internal State we use to perform unit tests
     ///
@@ -169,6 +172,7 @@ class TerminalWindowRestoration: NSObject, NSWindowRestoration {
         }
 
         // Restore the tab title override
+        c.projectName = state.projectName
         c.titleOverride = state.titleOverride
 
         // Setup our restored state on the controller

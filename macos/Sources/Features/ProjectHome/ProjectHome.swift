@@ -3,6 +3,13 @@ import SwiftUI
 
 /// An optional project launcher configured through Ghostty's config.ghostty.
 enum ProjectHome {
+    /// Keep the launch project first, independent of shell-provided titles.
+    static func tabTitle(projectName: String?, title: String) -> String {
+        guard let projectName, !projectName.isEmpty else { return title }
+        if title.isEmpty || title == projectName { return projectName }
+        return "\(projectName) | \(title)"
+    }
+
     struct Configuration {
         let rootDirectory: String
         let suffixes: [String]
@@ -801,6 +808,10 @@ final class ProjectHomeController: NSWindowController, NSWindowDelegate {
         var config = Ghostty.SurfaceConfiguration()
         config.workingDirectory = url.path
         config.initialInput = action.initialInput
-        _ = TerminalController.newTab(appDelegate.ghostty, from: window, withBaseConfig: config)
+        _ = TerminalController.newTab(
+            appDelegate.ghostty,
+            from: window,
+            withBaseConfig: config,
+            projectName: url.deletingLastPathComponent().lastPathComponent)
     }
 }
