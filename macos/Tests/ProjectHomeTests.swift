@@ -3,6 +3,16 @@ import Testing
 @testable import Ghostty
 
 @Suite struct ProjectHomeTests {
+    @Test func projectNameStaysAheadOfChangingTerminalTitles() {
+        #expect(ProjectHome.tabTitle(projectName: "PCUU", title: "zsh") == "PCUU | zsh")
+        #expect(ProjectHome.tabTitle(projectName: "PCUU", title: "/tmp") == "PCUU | /tmp")
+        #expect(ProjectHome.tabTitle(projectName: "PCUU", title: "🔔 vim") == "PCUU | 🔔 vim")
+        #expect(ProjectHome.tabTitle(projectName: "PCUU", title: "Custom") == "PCUU | Custom")
+        #expect(ProjectHome.tabTitle(projectName: "PCUU", title: "") == "PCUU")
+        #expect(ProjectHome.tabTitle(projectName: "PCUU", title: "PCUU") == "PCUU")
+        #expect(ProjectHome.tabTitle(projectName: nil, title: "zsh") == "zsh")
+    }
+
     @Test func missingDirectoryConfigurationHidesHome() throws {
         let config = try TemporaryConfig("")
         #expect(ProjectHome.configuration(from: config) == nil)
