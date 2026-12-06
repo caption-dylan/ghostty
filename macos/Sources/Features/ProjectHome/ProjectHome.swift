@@ -7,7 +7,22 @@ enum ProjectHome {
     static func tabTitle(projectName: String?, title: String) -> String {
         guard let projectName, !projectName.isEmpty else { return title }
         if title.isEmpty || title == projectName { return projectName }
-        return "\(projectName) | \(title)"
+        let prefix = projectName + " | "
+        if title.hasPrefix(prefix) { return title }
+        return prefix + title
+    }
+
+    /// Infer the same first-level project name used by the Projects launcher.
+    /// This is lexical path matching only: no filesystem scans during title changes.
+    static func projectName(forDirectory directory: String?, rootDirectory: String?) -> String? {
+        guard let directory, directory.hasPrefix("/"), let rootDirectory else { return nil }
+        let root = (rootDirectory as NSString).expandingTildeInPath
+        guard root.hasPrefix("/") else { return nil }
+        let rootParts = URL(fileURLWithPath: root).standardizedFileURL.pathComponents
+        let parts = URL(fileURLWithPath: directory).standardizedFileURL.pathComponents
+        guard parts.count > rootParts.count,
+              parts.starts(with: rootParts) else { return nil }
+        return parts[rootParts.count]
     }
 
     struct Configuration {
