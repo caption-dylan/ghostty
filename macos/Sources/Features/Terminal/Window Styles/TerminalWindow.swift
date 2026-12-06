@@ -27,6 +27,7 @@ class TerminalWindow: NSWindow {
 
     /// A fixed launcher beside the native tabs when project home is configured.
     private let projectHomeAccessory = NSTitlebarAccessoryViewController()
+    private let sshHomeAccessory = NSTitlebarAccessoryViewController()
 
     /// Visual indicator that mirrors the selected tab color.
     private lazy var tabColorIndicator: NSHostingView<TabColorIndicatorView> = {
@@ -149,6 +150,18 @@ class TerminalWindow: NSWindow {
             projectHomeAccessory.view = homeButton
             refreshProjectHomeAccessory()
 
+            let sshButton = NSButton(
+                image: NSImage(systemSymbolName: "server.rack", accessibilityDescription: "SSH") ?? NSImage(),
+                target: self,
+                action: #selector(showSSHHome(_:))
+            )
+            sshButton.isBordered = false
+            sshButton.toolTip = "SSH"
+            sshButton.frame = NSRect(x: 0, y: 0, width: 32, height: 28)
+            sshHomeAccessory.layoutAttribute = .left
+            sshHomeAccessory.view = sshButton
+            addTitlebarAccessoryViewController(sshHomeAccessory)
+
             resetZoomAccessory.layoutAttribute = .right
             resetZoomAccessory.view = NSHostingView(rootView: ResetZoomAccessoryView(
                 viewModel: viewModel,
@@ -230,6 +243,10 @@ class TerminalWindow: NSWindow {
 
     @objc private func showProjectHome(_ sender: Any?) {
         ProjectHomeController.show(from: self)
+    }
+
+    @objc private func showSSHHome(_ sender: Any?) {
+        SSHHomeController.show(from: self)
     }
 
     override func resignKey() {

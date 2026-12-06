@@ -1,0 +1,363 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+@MainActor
+struct SSHHomeView: View {
+    @ObservedObject var store: SSHStore
+    let connect: (SSHServer, Bool) -> Void
+    @State private var editingServer: SSHServer?
+    @State private var editingGroup: SSHGroup?
+    @State private var deletingServer: SSHServer?
+    @State private var deletingGroup: SSHGroup?
+    @State private var confirmingDelete = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("SSH Servers").font(.headline)
+                Spacer()
+                Menu {
+                    ForEach(SSHCatalog.Sort.allCases) { sort in
+                        Button {
+                            Task { await store.change { $0.sort = sort } }
+                        } label: {
+                            if store.catalog.sort == sort {
+                                Label(sort.title, systemImage: "checkmark")
+                            } else {
+                                Text(sort.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Sort")
+                .accessibilityLabel("Sort")
+                SSHIcon("folder.badge.plus", "Add group") { editingGroup = SSHGroup() }
+                SSHIcon("plus", "Add server") { editingServer = SSHServer() }
+            }
+            .disabled(!store.ready || store.busy)
+
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search servers", text: $store.query)
+                    .textFieldStyle(.plain)
+                if !store.query.isEmpty {
+                    SSHIcon("xmark.circle.fill", "Clear search") { store.query = "" }
+                }
+            }
+            .padding(7)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+
+            if !store.ready {
+                VStack(spacing: 10) {
+                    if store.busy {
+                        ProgressView()
+                    } else {
+                        Text("SSH catalog unavailable").foregroundStyle(.secondary)
+                        Button("Retry") { Task { await store.load() } }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if store.sections.isEmpty {
+                Text("No matching servers").foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(store.sections) { section in
+                            sectionHeader(section)
+                            if section.group?.collapsed != true || !store.query.isEmpty {
+                                ForEach(section.servers) { server in
+                                    SSHServerRow(server: server, connect: connect, edit: { editingServer = server },
+                                                 favorite: { toggleFavorite(server) }, delete: {
+                                        deletingServer = server
+                                        confirmingDelete = true
+                                    })
+                                }
+                            }
+                        }
+                    }
+                    .disabled(store.busy)
+                }
+            }
+            Divider()
+            Text("\(store.catalog.servers.count) servers · OpenSSH authentication")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .frame(minWidth: 480, minHeight: 320)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .task { await store.load() }
+        .sheet(item: $editingServer) { server in
+            SSHServerEditor(server: server, store: store, connect: connect)
+        }
+        .sheet(item: $editingGroup) { group in
+            SSHGroupEditor(group: group, store: store)
+        }
+        .alert("Delete SSH item?", isPresented: $confirmingDelete) {
+            Button("Delete", role: .destructive) {
+                let server = deletingServer
+                let group = deletingGroup
+                deletingServer = nil
+                deletingGroup = nil
+                Task {
+                    if let server {
+                        await store.change { $0.servers.removeAll { $0.id == server.id } }
+                    } else if let group {
+                        await store.remove(group)
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                deletingServer = nil
+                deletingGroup = nil
+            }
+        } message: {
+            Text(deletingGroup != nil ? "Servers will be moved to Ungrouped." : "The saved connection will be removed.")
+        }
+        .alert("SSH management", isPresented: Binding(
+            get: { store.error != nil && editingServer == nil && editingGroup == nil },
+            set: { if !$0 { store.error = nil } }
+        )) {
+            Button("OK") { store.error = nil }
+        } message: {
+            Text(store.error ?? "")
+        }
+    }
+
+    private func sectionHeader(_ section: SSHCatalog.Section) -> some View {
+        HStack(spacing: 5) {
+            if let group = section.group {
+                SSHIcon(group.collapsed ? "chevron.right" : "chevron.down", "Toggle group") {
+                    var next = group
+                    next.collapsed.toggle()
+                    Task { await store.save(next) }
+                }
+            }
+            Text(section.title).font(.subheadline.weight(.semibold))
+            Spacer()
+            if section.id != "common" {
+                SSHIcon("plus", "Add server to group") {
+                    var server = SSHServer()
+                    server.groupId = section.group?.id
+                    editingServer = server
+                }
+            }
+            if let group = section.group {
+                SSHIcon("square.and.pencil", "Edit group") { editingGroup = group }
+                SSHIcon("trash", "Delete group") {
+                    deletingGroup = group
+                    confirmingDelete = true
+                }
+            }
+        }
+        .foregroundStyle(.secondary)
+    }
+
+    private func toggleFavorite(_ server: SSHServer) {
+        var updated = server
+        updated.favorite.toggle()
+        Task { await store.save(updated) }
+    }
+}
+
+private struct SSHIcon: View {
+    let symbol: String
+    let title: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    init(_ symbol: String, _ title: String, action: @escaping () -> Void) {
+        self.symbol = symbol
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13))
+                .frame(width: 28, height: 28)
+                .background(hovering ? Color.primary.opacity(0.08) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 5))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(title)
+        .accessibilityLabel(title)
+    }
+}
+
+private struct SSHServerRow: View {
+    let server: SSHServer
+    let connect: (SSHServer, Bool) -> Void
+    let edit: () -> Void
+    let favorite: () -> Void
+    let delete: () -> Void
+    @State private var copied = false
+    @State private var copyFailed = false
+    @State private var copyTask: Task<Void, Never>?
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                identity
+                Spacer(minLength: 8)
+                actions
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                identity
+                actions
+            }
+        }
+        .padding(8)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .onDisappear { copyTask?.cancel(); copied = false; copyFailed = false }
+    }
+
+    private var identity: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(server.name).font(.body.weight(.medium)).lineLimit(1)
+            Text(server.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { connect(server, false) }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { connect(server, false) }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 1) {
+            SSHIcon("terminal", "Connect in new tab") { connect(server, false) }
+            SSHIcon("macwindow.badge.plus", "Connect in new window") { connect(server, true) }
+            Divider().frame(height: 16)
+            SSHIcon(server.favorite ? "star.fill" : "star", "Toggle favorite", action: favorite)
+            SSHIcon(copied ? "checkmark" : copyFailed ? "exclamationmark.circle" : "document.on.document",
+                    copied ? "Copied" : copyFailed ? "Copy failed" : "Copy SSH command", action: copy)
+                .foregroundStyle(copied ? Color.green : copyFailed ? Color.red : Color.primary)
+            Divider().frame(height: 16)
+            SSHIcon("square.and.pencil", "Edit server", action: edit)
+            SSHIcon("trash", "Delete server", action: delete)
+        }
+        .fixedSize()
+    }
+
+    private func copy() {
+        copyTask?.cancel()
+        if let command = server.command {
+            NSPasteboard.general.clearContents()
+            copied = NSPasteboard.general.setString(command, forType: .string)
+        } else {
+            copied = false
+        }
+        copyFailed = !copied
+        copyTask = Task { @MainActor in
+            do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
+            copied = false
+            copyFailed = false
+        }
+    }
+}
+
+@MainActor
+private struct SSHServerEditor: View {
+    @State var server: SSHServer
+    @ObservedObject var store: SSHStore
+    let connect: (SSHServer, Bool) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("SSH Server").font(.headline)
+            Form {
+                TextField("Name", text: $server.name)
+                Picker("Group", selection: $server.groupId) {
+                    Text("Ungrouped").tag(UUID?.none)
+                    ForEach(store.catalog.groups) { Text($0.name).tag(Optional($0.id)) }
+                }
+                Picker("Authentication", selection: $server.authentication) {
+                    ForEach(SSHServer.Authentication.allCases) { Text($0.title).tag($0) }
+                }
+                if server.authentication == .configAlias {
+                    TextField("Host alias", text: $server.alias)
+                } else {
+                    TextField("Host", text: $server.host)
+                    TextField("Port", value: $server.port, format: .number.grouping(.never))
+                    TextField("Username", text: $server.username)
+                    if server.authentication == .identityFile {
+                        HStack {
+                            TextField("Private key path", text: $server.identityFile)
+                            SSHIcon("folder", "Choose private key") {
+                                let panel = NSOpenPanel()
+                                panel.canChooseDirectories = false
+                                panel.allowsMultipleSelection = false
+                                if panel.runModal() == .OK, let url = panel.url { server.identityFile = url.path }
+                            }
+                        }
+                    }
+                }
+                TextField("Notes", text: $server.remark)
+            }
+            if let message = store.error ?? server.validationError {
+                Text(message).font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { store.error = nil; dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Save and Connect") { save(connectAfter: true) }
+                    .disabled(server.validationError != nil || store.busy)
+                Button("Save") { save(connectAfter: false) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(server.validationError != nil || store.busy)
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
+    }
+
+    private func save(connectAfter: Bool) {
+        Task {
+            store.error = nil
+            if await store.save(server) {
+                dismiss()
+                if connectAfter { connect(server, false) }
+            }
+        }
+    }
+}
+
+@MainActor
+private struct SSHGroupEditor: View {
+    @State var group: SSHGroup
+    @ObservedObject var store: SSHStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("SSH Group").font(.headline)
+            TextField("Name", text: $group.name)
+            if let error = store.error { Text(error).font(.caption).foregroundStyle(.secondary) }
+            HStack {
+                Spacer()
+                Button("Cancel") { store.error = nil; dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") {
+                    Task {
+                        store.error = nil
+                        if await store.save(group) { dismiss() }
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(group.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.busy)
+            }
+        }
+        .padding(20)
+        .frame(width: 360)
+    }
+}

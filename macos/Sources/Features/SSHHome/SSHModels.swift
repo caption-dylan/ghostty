@@ -1,0 +1,168 @@
+import Foundation
+
+/// Persist connection metadata only. OpenSSH handles passwords and private key passphrases.
+struct SSHServer: Codable, Identifiable, Sendable {
+    enum Authentication: String, Codable, CaseIterable, Identifiable, Sendable {
+        case standard, password, identityFile, agent, configAlias
+
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .standard: return "OpenSSH default"
+            case .password: return "Password (manual)"
+            case .identityFile: return "Private key"
+            case .agent: return "SSH agent"
+            case .configAlias: return "SSH config alias"
+            }
+        }
+    }
+
+    var id = UUID()
+    var name = ""
+    var host = ""
+    var port = 22
+    var username = ""
+    var authentication: Authentication = .standard
+    var identityFile = ""
+    var alias = ""
+    var groupId: UUID?
+    var remark = ""
+    var favorite = false
+    var connectCount = 0
+    var lastConnectedAt: Date?
+
+    var address: String {
+        if authentication == .configAlias { return alias }
+        let target = host.contains(":") ? "[\(host)]" : host
+        return "\(username.isEmpty ? "" : "\(username)@")\(target):\(port)"
+    }
+
+    /// Restrict values interpreted by OpenSSH as options or host/user expressions.
+    private static func matches(_ value: String, _ pattern: String) -> Bool {
+        value.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    var validationError: String? {
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Enter a server name." }
+        if authentication == .configAlias {
+            return Self.matches(alias, #"^[A-Za-z0-9_][A-Za-z0-9_.-]*$"#) ? nil : "Invalid SSH config alias."
+        }
+        guard Self.matches(host, #"^[A-Za-z0-9_:][A-Za-z0-9_.:-]*(%[A-Za-z0-9_.-]+)?$"#) else {
+            return "Enter an IP address or hostname (IPv6 without brackets)."
+        }
+        guard (1...65535).contains(port) else { return "Port must be between 1 and 65535." }
+        guard username.isEmpty || Self.matches(username, #"^[A-Za-z0-9_][A-Za-z0-9_.-]*$"#) else {
+            return "Invalid username."
+        }
+        if authentication == .identityFile {
+            let path = (identityFile as NSString).expandingTildeInPath
+            guard path.hasPrefix("/"), !path.unicodeScalars.contains(where: {
+                CharacterSet.controlCharacters.contains($0)
+            }) else { return "Choose an absolute private key path." }
+        }
+        return nil
+    }
+
+    var arguments: [String]? {
+        guard validationError == nil else { return nil }
+        var args = ["-o", "StrictHostKeyChecking=ask"]
+        if authentication == .configAlias { return args + ["--", alias] }
+        args += ["-p", String(port)]
+        if !username.isEmpty { args += ["-l", username] }
+        switch authentication {
+        case .identityFile:
+            args += ["-i", (identityFile as NSString).expandingTildeInPath, "-o", "IdentitiesOnly=yes"]
+        case .password:
+            args += ["-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=keyboard-interactive,password"]
+        case .agent:
+            args += ["-o", "PreferredAuthentications=publickey"]
+        default: break
+        }
+        return args + ["--", host]
+    }
+
+    /// SurfaceConfiguration accepts a shell command string, not argv.
+    /// Single-quote each validated argument, including paths containing spaces or quotes.
+    var command: String? {
+        arguments.map { args in
+            (["/usr/bin/ssh"] + args).map {
+                "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'"
+            }.joined(separator: " ")
+        }
+    }
+}
+
+struct SSHGroup: Codable, Identifiable, Sendable {
+    var id = UUID()
+    var name = ""
+    var collapsed = false
+}
+
+struct SSHCatalog: Codable, Sendable {
+    var groups = [SSHGroup(name: "Test"), SSHGroup(name: "Production")]
+    var servers: [SSHServer] = []
+    var sort: Sort = .frequency
+
+    enum Sort: String, Codable, CaseIterable, Identifiable, Sendable {
+        case frequency, recent, name, manual
+        var id: Self { self }
+        var title: String {
+            switch self {
+            case .frequency: return "Connection count"
+            case .recent: return "Recently started"
+            case .name: return "Name"
+            case .manual: return "Manual"
+            }
+        }
+    }
+
+    struct Section: Identifiable {
+        let id: String
+        let group: SSHGroup?
+        let title: String
+        let servers: [SSHServer]
+    }
+
+    func sections(query: String) -> [Section] {
+        let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        let names = Dictionary(groups.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let matches = servers.filter { server in
+            let fields = [server.name, server.host, String(server.port), server.username,
+                          server.alias, server.remark, server.groupId.flatMap { names[$0] } ?? "Ungrouped"]
+            return terms.allSatisfy { term in fields.contains { $0.localizedStandardContains(term) } }
+        }
+        let ordered = sort == .manual ? matches : matches.sorted { a, b in
+            if a.favorite != b.favorite { return a.favorite }
+            if sort == .frequency, a.connectCount != b.connectCount { return a.connectCount > b.connectCount }
+            if sort == .recent || sort == .frequency {
+                let lhs = a.lastConnectedAt ?? .distantPast
+                let rhs = b.lastConnectedAt ?? .distantPast
+                if lhs != rhs { return lhs > rhs }
+            }
+            let order = a.name.localizedStandardCompare(b.name)
+            return order == .orderedSame ? a.id.uuidString < b.id.uuidString : order == .orderedAscending
+        }
+        var result: [Section] = []
+        let common = matches.filter { $0.favorite || $0.connectCount > 0 }.sorted {
+            if $0.favorite != $1.favorite { return $0.favorite }
+            if $0.connectCount != $1.connectCount { return $0.connectCount > $1.connectCount }
+            return $0.id.uuidString < $1.id.uuidString
+        }
+        if !common.isEmpty {
+            result.append(.init(id: "common", group: nil, title: "Frequent servers", servers: Array(common.prefix(10))))
+        }
+        let grouped = Dictionary(grouping: ordered, by: \.groupId)
+        for group in groups {
+            let items = grouped[group.id] ?? []
+            if terms.isEmpty || !items.isEmpty {
+                result.append(.init(id: group.id.uuidString, group: group, title: group.name, servers: items))
+            }
+        }
+        let ungrouped = ordered.filter { $0.groupId.flatMap { names[$0] } == nil }
+        if terms.isEmpty || !ungrouped.isEmpty {
+            result.append(.init(id: "ungrouped", group: nil, title: "Ungrouped", servers: ungrouped))
+        }
+        return result
+    }
+}

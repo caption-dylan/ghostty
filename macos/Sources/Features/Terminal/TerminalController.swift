@@ -244,6 +244,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     static var preferredTabParent: NSWindow? {
         func canParentTab(_ window: NSWindow) -> Bool {
             window.windowController is TerminalController || window.windowController is ProjectHomeController
+                || window.windowController is SSHHomeController
         }
 
         for window in [NSApp.keyWindow, NSApp.mainWindow].compactMap({ $0 }) {
@@ -442,7 +443,8 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     ) -> TerminalController? {
         // Projects is a genuine native tab, even without a terminal surface.
         guard let parent,
-              parent.windowController is TerminalController || parent.windowController is ProjectHomeController else {
+              parent.windowController is TerminalController || parent.windowController is ProjectHomeController
+                || parent.windowController is SSHHomeController else {
             return newWindow(
                 ghostty, withBaseConfig: baseConfig, withParent: parent, projectName: projectName)
         }

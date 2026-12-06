@@ -704,7 +704,7 @@ final class ProjectHomeController: NSWindowController, NSWindowDelegate {
         openControllers.forEach { $0.model.reload() }
     }
 
-    static func show(from parent: TerminalWindow) {
+    static func show(from parent: NSWindow) {
         guard ProjectHome.configuration() != nil else { return }
         if let existing = parent.tabGroup?.windows.first(where: { $0.windowController is ProjectHomeController }),
            let controller = existing.windowController as? ProjectHomeController {
@@ -755,8 +755,15 @@ final class ProjectHomeController: NSWindowController, NSWindowDelegate {
         newTabButton.isBordered = false
         newTabButton.toolTip = "New Tab"
         newTabButton.setAccessibilityLabel("New Tab")
-        newTabButton.frame = NSRect(x: 32, y: 0, width: 32, height: 28)
-        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 64, height: 28))
+        newTabButton.frame = NSRect(x: 64, y: 0, width: 32, height: 28)
+        let sshButton = NSButton(
+            image: NSImage(systemSymbolName: "server.rack", accessibilityDescription: "SSH") ?? NSImage(),
+            target: self, action: #selector(showSSHHome(_:)))
+        sshButton.isBordered = false
+        sshButton.toolTip = "SSH"
+        sshButton.frame = NSRect(x: 32, y: 0, width: 32, height: 28)
+        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 96, height: 28))
+        accessory.addSubview(sshButton)
         accessory.addSubview(homeButton)
         accessory.addSubview(newTabButton)
         homeAccessory.layoutAttribute = .left
@@ -772,6 +779,11 @@ final class ProjectHomeController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         Self.openControllers.removeAll { $0 === self }
+    }
+
+    @objc private func showSSHHome(_ sender: Any?) {
+        guard let window else { return }
+        SSHHomeController.show(from: window)
     }
 
     @objc private func refreshHome(_ sender: Any?) {
