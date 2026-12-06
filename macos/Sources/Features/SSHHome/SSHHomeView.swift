@@ -15,6 +15,7 @@ struct SSHHomeView: View {
     @State private var showExport = false
     @State private var showSettings = false
     @State private var selectedSessions: SSHServer?
+    @State private var selectedServerId: UUID?
     @ObservedObject private var sessions = SSHSessions.shared
 
     var body: some View {
@@ -87,6 +88,8 @@ struct SSHHomeView: View {
                                 ForEach(section.servers) { server in
                                     SSHServerRow(server: server, connect: connect,
                                                  sessionCount: sessions.activeCounts[server.id, default: 0],
+                                                 selected: selectedServerId == server.id && section.id != "common",
+                                                 select: { selectedServerId = server.id },
                                                  showSessions: { selectedSessions = server },
                                                  move: store.catalog.sort == .manual && section.id != "common" ? { offset in
                                         Task { await store.moveServer(server, by: offset) }
@@ -247,6 +250,8 @@ private struct SSHServerRow: View {
     let server: SSHServer
     let connect: (SSHServer, SSHLaunchMode?) -> Void
     let sessionCount: Int
+    let selected: Bool
+    let select: () -> Void
     let showSessions: () -> Void
     let move: ((Int) -> Void)?
     let edit: () -> Void
@@ -270,6 +275,8 @@ private struct SSHServerRow: View {
         }
         .padding(8)
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(
+            selected ? Color.accentColor.opacity(0.6) : Color.clear, lineWidth: 1))
         .onDisappear { copyTask?.cancel(); copied = false; copyFailed = false }
     }
 
@@ -280,14 +287,20 @@ private struct SSHServerRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { connect(server, nil) }
+        .onTapGesture(count: 2) { select(); connect(server, nil) }
+        .onTapGesture { select() }
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { connect(server, nil) }
     }
 
     private var actions: some View {
         HStack(spacing: 1) {
-            SSHIcon("terminal", "Connect in new tab") { connect(server, .tab) }
+            if selected {
+                SSHIcon("terminal", "Connect in new tab (Return)") { connect(server, .tab) }
+                    .keyboardShortcut(.return, modifiers: [])
+            } else {
+                SSHIcon("terminal", "Connect in new tab") { connect(server, .tab) }
+            }
             SSHIcon("macwindow.badge.plus", "Connect in new window") { connect(server, .window) }
             SSHIcon("rectangle.split.2x1", "Connect in new split") { connect(server, .split) }
             SSHIcon("rectangle.stack", "Sessions (\(sessionCount) active)", action: showSessions)

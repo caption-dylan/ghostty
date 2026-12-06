@@ -6,7 +6,7 @@ tabs, windows and splits. Session labels report process state, not authenticated
 connection success.
 
 - Add/edit/delete servers and groups; favorites and frequent connections;
-  multi-keyword search and manual ordering via drag handles or up/down buttons.
+  multi-keyword search and manual ordering via drag handles or up/down buttons; select a server and press Return.
 - Launch in tab, window or right split (new tab fallback when no terminal exists).
 - Open session lists, focus, close, or start a fresh connection.
 - Preview pasted SSH commands, URLs, grouped records and literal config hosts;

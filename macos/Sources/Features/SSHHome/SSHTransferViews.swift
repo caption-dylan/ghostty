@@ -127,10 +127,21 @@ struct SSHImportView: View {
 
     private func load(_ url: URL, aliases: Bool) {
         clear()
+        parsing = true
         Task {
+            defer { parsing = false }
             do {
+                if aliases {
+                    let result = try await Task.detached {
+                        let text = try SSHConfigParser.localConfigSource(root: url)
+                        return SSHConfigParser.config(text, localAliases: true)
+                    }.value
+                    candidates = result.items
+                    rejected = result.rejected
+                    previewed = true
+                    return
+                }
                 let text = try await Task.detached {
-                    if aliases { return try SSHConfigParser.localConfigSource(root: url) }
                     let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                     guard size <= 2_000_000 else { throw CocoaError(.fileReadTooLarge) }
                     return try String(contentsOf: url, encoding: .utf8)

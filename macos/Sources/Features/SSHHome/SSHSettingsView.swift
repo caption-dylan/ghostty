@@ -4,6 +4,7 @@ import SwiftUI
 struct SSHSettingsView: View {
     @ObservedObject var store: SSHStore
     @State private var settings = SSHPreferences()
+    @State private var sort = SSHCatalog.Sort.frequency
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -20,6 +21,9 @@ struct SSHSettingsView: View {
                 TextField("Connect timeout (seconds)", value: $settings.timeout, format: .number)
                 TextField("Keepalive interval (seconds)", value: $settings.keepAliveInterval, format: .number)
                 TextField("Keepalive failure count", value: $settings.keepAliveCount, format: .number)
+                Picker("Server sort", selection: $sort) {
+                    ForEach(SSHCatalog.Sort.allCases) { Text($0.title).tag($0) }
+                }
                 Toggle("Show frequent servers", isOn: $settings.showFrequent)
                 Toggle("Remember collapsed groups", isOn: $settings.rememberCollapsed)
                 Text("SSH config aliases retain their existing OpenSSH connection settings.")
@@ -33,7 +37,8 @@ struct SSHSettingsView: View {
                 Button("Save") {
                     Task {
                         let value = settings
-                        if await store.change({ $0.settings = value }) { store.error = nil }
+                        let order = sort
+                        if await store.change({ $0.settings = value; $0.sort = order }) { store.error = nil }
                     }
                 }
                 .keyboardShortcut(.defaultAction)
@@ -44,9 +49,10 @@ struct SSHSettingsView: View {
         .task {
             await store.load()
             settings = store.catalog.settings
+            sort = store.catalog.sort
         }
         .onChange(of: store.ready) { ready in
-            if ready { settings = store.catalog.settings }
+            if ready { settings = store.catalog.settings; sort = store.catalog.sort }
         }
     }
 }
