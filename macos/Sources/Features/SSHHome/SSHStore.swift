@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import SwiftUI
 
@@ -12,6 +13,8 @@ final class SSHStore: ObservableObject {
     @Published private(set) var ready = false
     @Published private(set) var busy = false
     @Published var error: String?
+    @Published private(set) var vaultUnlocked = false
+    private let vault = SSHCredentialVault.shared
 
     private let url: URL
 
@@ -35,6 +38,9 @@ final class SSHStore: ObservableObject {
                     return SSHCatalog()
                 }
             }.value
+            guard catalog.vaultVersion == nil || catalog.vaultVersion == 1 else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
             ready = true
             refresh()
         } catch {
@@ -50,6 +56,10 @@ final class SSHStore: ObservableObject {
         defer { busy = false }
         var next = catalog
         edit(&next)
+        return await persist(next)
+    }
+
+    private func persist(_ next: SSHCatalog) async -> Bool {
         let snapshot = next
         let url = self.url
         do {
@@ -57,7 +67,15 @@ final class SSHStore: ObservableObject {
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                         withIntermediateDirectories: true)
                 let data = try JSONEncoder().encode(snapshot)
-                try data.write(to: url, options: .atomic)
+                let temporary = url.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+                defer { try? FileManager.default.removeItem(at: temporary) }
+                guard FileManager.default.createFile(atPath: temporary.path, contents: data,
+                                                     attributes: [.posixPermissions: 0o600]) else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                guard rename(temporary.path, url.path) == 0 else {
+                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+                }
             }.value
             catalog = next
             refresh()
@@ -68,14 +86,80 @@ final class SSHStore: ObservableObject {
         }
     }
 
-    func save(_ server: SSHServer) async -> Bool {
-        guard server.validationError == nil else { return false }
-        return await change { data in
-            if let i = data.servers.firstIndex(where: { $0.id == server.id }) {
-                data.servers[i] = server
-            } else {
-                data.servers.append(server)
+    func save(_ server: SSHServer, password: String? = nil, removePassword: Bool = false) async -> Bool {
+        guard ready, !busy, server.validationError == nil else { return false }
+        busy = true
+        defer { busy = false }
+        var next = catalog
+        let id = server.id.uuidString
+        let previous = next.servers.first { $0.id == server.id }
+        do {
+            if let password, !password.isEmpty, server.authentication == .password {
+                next.credentials[id] = try await vault.seal(password, for: server,
+                                                            hasCredentials: !next.credentials.isEmpty)
+            } else if removePassword || server.authentication != .password {
+                next.credentials.removeValue(forKey: id)
+            } else if let previous, previous.credentialContext != server.credentialContext,
+                      next.credentials[id] != nil {
+                error = "The SSH target changed. Enter a new password or explicitly remove the saved password."
+                return false
             }
+            vaultUnlocked = await vault.isUnlocked
+            if let i = next.servers.firstIndex(where: { $0.id == server.id }) {
+                next.servers[i] = server
+            } else {
+                next.servers.append(server)
+            }
+            return await persist(next)
+        } catch {
+            vaultUnlocked = await vault.isUnlocked
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
+    func hasPassword(_ server: SSHServer) -> Bool {
+        catalog.credentials[server.id.uuidString] != nil
+    }
+
+    func toggleVault() async {
+        guard ready, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            if await vault.isUnlocked {
+                await vault.lock()
+            } else {
+                try await vault.unlock(hasCredentials: !catalog.credentials.isEmpty)
+            }
+        } catch { self.error = error.localizedDescription }
+        vaultUnlocked = await vault.isUnlocked
+    }
+
+    func revealPassword(_ server: SSHServer) async -> String? {
+        guard ready, !busy, let ciphertext = catalog.credentials[server.id.uuidString],
+              let stored = catalog.servers.first(where: { $0.id == server.id }),
+              stored.credentialContext == server.credentialContext else {
+            error = "No saved password for this target."
+            return nil
+        }
+        busy = true
+        defer { busy = false }
+        do {
+            let password = try await vault.open(ciphertext, for: stored)
+            vaultUnlocked = await vault.isUnlocked
+            return password
+        } catch {
+            vaultUnlocked = await vault.isUnlocked
+            self.error = error.localizedDescription
+            return nil
+        }
+    }
+
+    func remove(_ server: SSHServer) async {
+        await change {
+            $0.servers.removeAll { $0.id == server.id }
+            $0.credentials.removeValue(forKey: server.id.uuidString)
         }
     }
 

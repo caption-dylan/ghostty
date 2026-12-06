@@ -10,7 +10,7 @@ struct SSHServer: Codable, Identifiable, Sendable {
         var title: String {
             switch self {
             case .standard: return "OpenSSH default"
-            case .password: return "Password (manual)"
+            case .password: return "Password"
             case .identityFile: return "Private key"
             case .agent: return "SSH agent"
             case .configAlias: return "SSH config alias"
@@ -31,6 +31,12 @@ struct SSHServer: Codable, Identifiable, Sendable {
     var favorite = false
     var connectCount = 0
     var lastConnectedAt: Date?
+
+    /// Length-delimited authenticated data binds ciphertext to this exact target.
+    var credentialContext: Data {
+        let fields = [id.uuidString, authentication.rawValue, host, String(port), username, alias]
+        return Data(fields.map { "\($0.utf8.count):\($0)" }.joined().utf8)
+    }
 
     var address: String {
         if authentication == .configAlias { return alias }
@@ -104,6 +110,21 @@ struct SSHCatalog: Codable, Sendable {
     var groups = [SSHGroup(name: "Test"), SSHGroup(name: "Production")]
     var servers: [SSHServer] = []
     var sort: Sort = .frequency
+    // Optional fields preserve decoding of catalogs created in phase one.
+    var encryptedPasswords: [String: Data]?
+    var vaultVersion: Int?
+
+    var credentials: [String: Data] {
+        get { encryptedPasswords ?? [:] }
+        set { encryptedPasswords = newValue; vaultVersion = 1 }
+    }
+
+    var publicCatalog: SSHCatalog {
+        var copy = self
+        copy.encryptedPasswords = nil
+        copy.vaultVersion = nil
+        return copy
+    }
 
     enum Sort: String, Codable, CaseIterable, Identifiable, Sendable {
         case frequency, recent, name, manual

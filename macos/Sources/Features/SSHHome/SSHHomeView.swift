@@ -36,6 +36,10 @@ struct SSHHomeView: View {
                 .fixedSize()
                 .help("Sort")
                 .accessibilityLabel("Sort")
+                SSHIcon(store.vaultUnlocked ? "lock.open" : "lock.fill",
+                        store.vaultUnlocked ? "Lock password vault" : "Unlock password vault") {
+                    Task { await store.toggleVault() }
+                }
                 SSHIcon("folder.badge.plus", "Add group") { editingGroup = SSHGroup() }
                 SSHIcon("plus", "Add server") { editingServer = SSHServer() }
             }
@@ -85,7 +89,7 @@ struct SSHHomeView: View {
                 }
             }
             Divider()
-            Text("\(store.catalog.servers.count) servers · OpenSSH authentication")
+            Text("\(store.catalog.servers.count) servers · \(store.vaultUnlocked ? "Vault unlocked" : "Vault locked")")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(16)
@@ -106,7 +110,7 @@ struct SSHHomeView: View {
                 deletingGroup = nil
                 Task {
                     if let server {
-                        await store.change { $0.servers.removeAll { $0.id == server.id } }
+                        await store.remove(server)
                     } else if let group {
                         await store.remove(group)
                     }
@@ -271,6 +275,9 @@ private struct SSHServerEditor: View {
     @ObservedObject var store: SSHStore
     let connect: (SSHServer, Bool) -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var password = ""
+    @State private var showPassword = false
+    @State private var removePassword = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -302,6 +309,30 @@ private struct SSHServerEditor: View {
                         }
                     }
                 }
+                if server.authentication == .password {
+                    HStack {
+                        if showPassword {
+                            TextField("Password", text: $password)
+                        } else {
+                            SecureField("New password (optional)", text: $password)
+                        }
+                        SSHIcon(showPassword ? "eye.slash" : "eye", "Show or hide password") {
+                            showPassword.toggle()
+                        }
+                    }
+                    if store.hasPassword(server) {
+                        Button("Reveal saved password") {
+                            Task {
+                                if let saved = await store.revealPassword(server) {
+                                    password = saved
+                                    showPassword = true
+                                }
+                            }
+                        }
+                        Toggle("Remove saved password", isOn: $removePassword)
+                    }
+                    Text("OpenSSH prompts for authentication in the terminal.").font(.caption)
+                }
                 TextField("Notes", text: $server.remark)
             }
             if let message = store.error ?? server.validationError {
@@ -325,7 +356,8 @@ private struct SSHServerEditor: View {
     private func save(connectAfter: Bool) {
         Task {
             store.error = nil
-            if await store.save(server) {
+            if await store.save(server, password: removePassword ? nil : password, removePassword: removePassword) {
+                password = ""
                 dismiss()
                 if connectAfter { connect(server, false) }
             }
