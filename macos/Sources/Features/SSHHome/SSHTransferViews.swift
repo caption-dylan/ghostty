@@ -13,13 +13,14 @@ struct SSHImportView: View {
     @State private var localAliases = false
     @State private var isConfig = false
     @State private var readError: String?
+    @State private var parsing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Import SSH servers").font(.headline)
             HStack {
-                Button("Open file…") { openFile() }.disabled(store.busy)
-                Button("Read ~/.ssh/config") { readConfig() }.disabled(store.busy)
+                Button("Open file…") { openFile() }.disabled(store.busy || parsing)
+                Button("Read ~/.ssh/config") { readConfig() }.disabled(store.busy || parsing)
                 Spacer()
                 Toggle("SSH Config format", isOn: $isConfig)
             }
@@ -62,7 +63,7 @@ struct SSHImportView: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel") { clear(); dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { clear(); dismiss() }.keyboardShortcut(.cancelAction).disabled(parsing || store.busy)
                 if previewed {
                     Button("Start over") { clear() }
                     Button("Import") {
@@ -74,20 +75,30 @@ struct SSHImportView: View {
                     .disabled(candidates.isEmpty || store.busy || candidates.contains { $0.server.validationError != nil })
                 } else {
                     Button("Preview") {
-                        let result = isConfig ? SSHConfigParser.config(source, localAliases: localAliases)
-                            : SSHConfigParser.recognize(source)
-                        candidates = result.items
-                        rejected = result.rejected
-                        source = ""
-                        previewed = true
+                        let text = source
+                        let config = isConfig
+                        let aliases = localAliases
+                        parsing = true
+                        Task {
+                            let result = await Task.detached {
+                                config ? SSHConfigParser.config(text, localAliases: aliases)
+                                    : SSHConfigParser.recognize(text)
+                            }.value
+                            candidates = result.items
+                            rejected = result.rejected
+                            source = ""
+                            previewed = true
+                            parsing = false
+                        }
                     }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(source.isEmpty)
+                    .disabled(source.isEmpty || parsing)
                 }
             }
         }
         .padding(20)
         .frame(width: 570)
+        .interactiveDismissDisabled(parsing || store.busy)
         .onDisappear { clear() }
     }
 
@@ -119,6 +130,7 @@ struct SSHImportView: View {
         Task {
             do {
                 let text = try await Task.detached {
+                    if aliases { return try SSHConfigParser.localConfigSource(root: url) }
                     let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                     guard size <= 2_000_000 else { throw CocoaError(.fileReadTooLarge) }
                     return try String(contentsOf: url, encoding: .utf8)

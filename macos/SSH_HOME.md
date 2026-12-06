@@ -6,7 +6,7 @@ tabs, windows and splits. Session labels report process state, not authenticated
 connection success.
 
 - Add/edit/delete servers and groups; favorites and frequent connections;
-  multi-keyword search and manual ordering with up/down buttons.
+  multi-keyword search and manual ordering via drag handles or up/down buttons.
 - Launch in tab, window or right split (new tab fallback when no terminal exists).
 - Open session lists, focus, close, or start a fresh connection.
 - Preview pasted SSH commands, URLs, grouped records and literal config hosts;
@@ -15,15 +15,15 @@ connection success.
 - Save passwords explicitly: one app-scoped Keychain item stores the random AES
   key; independently authenticated ciphertext is saved in the same atomic
   catalog transaction, not in per-server Keychain items.
-- Saved passwords can be explicitly revealed in the editor. Changing the target
+- Saved passwords can be explicitly revealed or copied in the editor. Changing the target
   requires a new password or removal; deleting a server removes its ciphertext.
 - No automatic credential submission: OpenSSH prompts interactively, including
   host trust, password, passphrase and MFA. No password in argv, environment,
   terminal injection or export. A validated, packaged AskPass helper and
   authenticated session IPC would be necessary before enabling automatic login.
 - Imported local aliases delegate complex configuration to OpenSSH at connection
-  time; Include files are not recursively enumerated by the importer. Unsupported
-  directives/blocks are not executed by the importer.
+  time; bounded recursive Include enumeration reads regular files under ~/.ssh.
+  Unsupported paths/directives/blocks are not executed by the importer.
 - No background network polling, auto-reconnect or startup SSH connection.
 
 The catalog is stored in Application Support. The credential field is versioned,

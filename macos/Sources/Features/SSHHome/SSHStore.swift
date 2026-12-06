@@ -245,6 +245,27 @@ final class SSHStore: ObservableObject {
         }
     }
 
+    func reorderServer(from: UUID, to: UUID) async {
+        guard catalog.sort == .manual, from != to else { return }
+        await change { catalog in
+            guard let source = catalog.servers.firstIndex(where: { $0.id == from }),
+                  let target = catalog.servers.firstIndex(where: { $0.id == to }),
+                  catalog.servers[source].groupId == catalog.servers[target].groupId else { return }
+            let moved = catalog.servers.remove(at: source)
+            catalog.servers.insert(moved, at: target)
+        }
+    }
+
+    func reorderGroup(from: UUID, to: UUID) async {
+        guard catalog.sort == .manual, from != to else { return }
+        await change { catalog in
+            guard let source = catalog.groups.firstIndex(where: { $0.id == from }),
+                  let target = catalog.groups.firstIndex(where: { $0.id == to }) else { return }
+            let moved = catalog.groups.remove(at: source)
+            catalog.groups.insert(moved, at: target)
+        }
+    }
+
     func moveServer(_ server: SSHServer, by offset: Int) async {
         await change { catalog in
             let indices = catalog.servers.indices.filter { catalog.servers[$0].groupId == server.groupId }

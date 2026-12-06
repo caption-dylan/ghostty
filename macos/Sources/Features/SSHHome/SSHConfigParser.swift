@@ -1,6 +1,7 @@
+import Darwin
 import Foundation
 
-struct SSHImportCandidate: Identifiable {
+struct SSHImportCandidate: Identifiable, Sendable {
     var server: SSHServer
     var group = ""
     var password: String?
@@ -63,9 +64,10 @@ enum SSHConfigParser {
         var port: Int?
         var username: String?
         var identity: String?
+        var authentication: SSHServer.Authentication = .standard
         while index < parts.count {
             let part = parts[index]
-            if ["-p", "-l", "-i"].contains(part) {
+            if ["-p", "-l", "-i", "-o"].contains(part) {
                 index += 1
                 guard index < parts.count else { return nil }
                 switch part {
@@ -73,7 +75,22 @@ enum SSHConfigParser {
                     guard let value = Int(parts[index]) else { return nil }
                     port = value
                 case "-l": username = parts[index]
-                default: identity = parts[index]
+                case "-i": identity = parts[index]
+                default:
+                    // Accept only options produced by our own command builder.
+                    let option = parts[index]
+                    switch option {
+                    case "StrictHostKeyChecking=ask", "IdentitiesOnly=yes": break
+                    case "PubkeyAuthentication=no", "PreferredAuthentications=keyboard-interactive,password":
+                        authentication = .password
+                    case "PreferredAuthentications=publickey":
+                        authentication = .agent
+                    default:
+                        let pair = option.split(separator: "=", maxSplits: 1)
+                        guard pair.count == 2,
+                              ["ConnectTimeout", "ServerAliveInterval", "ServerAliveCountMax"].contains(String(pair[0])),
+                              let number = Int(pair[1]), number >= 0 else { return nil }
+                    }
                 }
             } else if part == "--" {
                 guard index + 2 == parts.count else { return nil }
@@ -86,6 +103,7 @@ enum SSHConfigParser {
         guard let targetText, var server = target(targetText) else { return nil }
         if let port { server.port = port }
         if let username { server.username = username }
+        server.authentication = authentication
         if let identity {
             server.identityFile = identity
             server.authentication = .identityFile
@@ -105,7 +123,8 @@ enum SSHConfigParser {
             guard !block.isEmpty else { return }
             if block.count == 1 {
                 let line = block[0]
-                if let server = line.hasPrefix("ssh ") || line.hasPrefix("/usr/bin/ssh ")
+                let executable = tokens(line)?.first
+                if let server = executable == "ssh" || executable == "/usr/bin/ssh"
                     ? command(line) : (line.hasPrefix("ssh://") || line.contains("@") ? target(line) : nil) {
                     result.append(.init(server: server, group: group))
                 } else { rejected += 1 }
@@ -138,7 +157,7 @@ enum SSHConfigParser {
             } else if line.hasPrefix("#") {
                 flush()
                 group = String(line.dropFirst()).trimmingCharacters(in: .whitespaces)
-            } else if line.hasPrefix("ssh ") || line.hasPrefix("/usr/bin/ssh ") || line.hasPrefix("ssh://") {
+            } else if block.isEmpty, (tokens(line)?.first == "ssh" || tokens(line)?.first == "/usr/bin/ssh" || line.hasPrefix("ssh://")) {
                 flush()
                 block.append(line)
                 flush()
@@ -206,6 +225,60 @@ enum SSHConfigParser {
         }
         flush()
         return (result, rejected)
+    }
+
+    /// Enumerate literal local Include files without executing configuration.
+    /// Limit reads to regular files inside ~/.ssh, a small depth and total size.
+    static func localConfigSource(root: URL) throws -> String {
+        let directory = root.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+        var visited = Set<String>()
+        var totalBytes = 0
+
+        func read(_ file: URL, depth: Int) throws -> String {
+            let canonical = file.resolvingSymlinksInPath().standardizedFileURL
+            guard depth <= 8, visited.count < 64,
+                  canonical.path.hasPrefix(directory.path + "/"),
+                  visited.insert(canonical.path).inserted else { return "" }
+            let info = try canonical.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard info.isRegularFile == true, let size = info.fileSize,
+                  size <= 2_000_000 - totalBytes else { return "" }
+            totalBytes += size
+            let contents = try String(contentsOf: canonical, encoding: .utf8)
+            var expanded: [String] = []
+            for raw in contents.components(separatedBy: .newlines) {
+                let line = raw.trimmingCharacters(in: .whitespaces)
+                guard let parts = tokens(line), parts.first?.lowercased() == "include" else {
+                    expanded.append(raw)
+                    continue
+                }
+                var included = false
+                for pattern in parts.dropFirst() where !pattern.hasPrefix("#") && !pattern.contains("%") {
+                    let path = (pattern as NSString).expandingTildeInPath
+                    let url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : directory.appendingPathComponent(path)
+                    let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+                    guard parent == directory || parent.path.hasPrefix(directory.path + "/") else { continue }
+                    let name = url.lastPathComponent
+                    let targets: [URL]
+                    if name.contains(where: { "*?[".contains($0) }) {
+                        targets = ((try? FileManager.default.contentsOfDirectory(at: parent,
+                            includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])) ?? [])
+                            .filter { fnmatch(name, $0.lastPathComponent, 0) == 0 }
+                            .sorted { $0.path < $1.path }
+                    } else {
+                        targets = [url]
+                    }
+                    for target in targets {
+                        if let text = try? read(target, depth: depth + 1), !text.isEmpty {
+                            expanded.append(text)
+                            included = true
+                        }
+                    }
+                }
+                if !included { expanded.append(raw) }
+            }
+            return expanded.joined(separator: "\n")
+        }
+        return try read(root, depth: 0)
     }
 
     static func configText(_ servers: [SSHServer]) -> String {

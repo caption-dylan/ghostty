@@ -95,6 +95,13 @@ struct SSHHomeView: View {
                                         deletingServer = server
                                         confirmingDelete = true
                                     })
+                                    .dropDestination(for: String.self) { items, _ in
+                                        guard store.catalog.sort == .manual, section.id != "common",
+                                              let item = items.first, item.hasPrefix("ghostty-ssh-server:"),
+                                              let id = UUID(uuidString: String(item.dropFirst("ghostty-ssh-server:".count))) else { return false }
+                                        Task { await store.reorderServer(from: id, to: server.id) }
+                                        return true
+                                    }
                                 }
                             }
                         }
@@ -178,6 +185,9 @@ struct SSHHomeView: View {
             }
             if let group = section.group {
                 if store.catalog.sort == .manual {
+                    Image(systemName: "line.3.horizontal")
+                        .help("Drag group to reorder")
+                        .draggable("ghostty-ssh-group:" + group.id.uuidString)
                     SSHIcon("chevron.up", "Move group up") { Task { await store.moveGroup(group, by: -1) } }
                     SSHIcon("chevron.down", "Move group down") { Task { await store.moveGroup(group, by: 1) } }
                 }
@@ -189,6 +199,13 @@ struct SSHHomeView: View {
             }
         }
         .foregroundStyle(.secondary)
+        .dropDestination(for: String.self) { items, _ in
+            guard store.catalog.sort == .manual, let group = section.group,
+                  let item = items.first, item.hasPrefix("ghostty-ssh-group:"),
+                  let id = UUID(uuidString: String(item.dropFirst("ghostty-ssh-group:".count))) else { return false }
+            Task { await store.reorderGroup(from: id, to: group.id) }
+            return true
+        }
     }
 
     private func toggleFavorite(_ server: SSHServer) {
@@ -282,6 +299,9 @@ private struct SSHServerRow: View {
                 .foregroundStyle(copied ? Color.green : copyFailed ? Color.red : Color.primary)
             Divider().frame(height: 16)
             if let move {
+                Image(systemName: "line.3.horizontal")
+                    .help("Drag server to reorder")
+                    .draggable("ghostty-ssh-server:" + server.id.uuidString)
                 SSHIcon("chevron.up", "Move server up") { move(-1) }
                 SSHIcon("chevron.down", "Move server down") { move(1) }
             }

@@ -8,6 +8,9 @@ import Testing
         #expect(value?.port == 2222)
         #expect(SSHConfigParser.command("ssh -oProxyCommand=evil localhost") == nil)
         #expect(SSHConfigParser.command("ssh root@localhost;id") == nil)
+        if let value, let command = value.command {
+            #expect(SSHConfigParser.command(command)?.port == 2222)
+        }
     }
 
     @Test func recognizesGroupedPasswordsAndConfigAliases() {
