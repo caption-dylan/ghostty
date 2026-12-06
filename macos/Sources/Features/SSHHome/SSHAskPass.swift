@@ -41,7 +41,7 @@ enum SSHAskPass {
     /// Only an AskPass child of that exact SSH process may redeem the password.
     static func prepare(server: SSHServer, password: String, settings: SSHPreferences) -> String? {
         guard let executable = executablePath(), let arguments = server.savedPasswordArguments(settings: settings),
-              !password.isEmpty, password.utf8.count <= 16_384,
+              !password.isEmpty, password.utf8.count <= 1023,
               !password.contains("\n"), !password.contains("\r"), !password.contains("\0"),
               let encodedArguments = try? JSONEncoder().encode(arguments) else { return nil }
         let directory = "/tmp/gssh-" + UUID().uuidString.lowercased()
@@ -58,7 +58,12 @@ enum SSHAskPass {
             return nil
         }
         let owner = getpid()
-        let expectedPrompt = "\(server.username.prefix(30))@\(server.host.prefix(128))'s password:"
+        // OpenSSH versions differ in whether username and hostname are truncated.
+        // Some normalize the hostname to lowercase; the user identity is never folded.
+        let expectedPrompts = Set([server.host, server.host.lowercased()].flatMap { host in
+            ["\(server.username)@\(host)'s password:",
+             "\(server.username.prefix(30))@\(host.prefix(128))'s password:"]
+        })
         DispatchQueue.global(qos: .userInitiated).async {
             defer {
                 _ = Darwin.close(fd)
@@ -86,7 +91,8 @@ enum SSHAskPass {
                     if send(client, encodedArguments) { sshPID = peer }
                 } else if let sshPID, parentPID(peer) == sshPID,
                           processPath(sshPID) == ssh,
-                          message == "password:" + expectedPrompt {
+                          message.hasPrefix("password:"),
+                          expectedPrompts.contains(String(message.dropFirst("password:".count))) {
                     // Never respond to host-key confirmations, MFA, keyboard-interactive,
                     // key passphrases or a second password request.
                     _ = send(client, Data((password + "\n").utf8))
@@ -110,6 +116,7 @@ enum SSHAskPass {
                   setenv("SSH_ASKPASS", executable, 1) == 0,
                   setenv("SSH_ASKPASS_REQUIRE", "force", 1) == 0,
                   setenv("LC_ALL", "C", 1) == 0 else { return 1 }
+            unsetenv("SSH_ASKPASS_PROMPT")
             var argv: [UnsafeMutablePointer<CChar>?] = sshArguments.map { strdup($0) }
             guard argv.allSatisfy({ $0 != nil }) else {
                 argv.forEach { free($0) }
@@ -124,7 +131,7 @@ enum SSHAskPass {
               ProcessInfo.processInfo.environment["SSH_ASKPASS"] == executablePath() else { return nil }
         guard arguments.count == 2, let executable = executablePath(),
               processPath(getppid()) == ssh,
-              ProcessInfo.processInfo.environment["SSH_ASKPASS_PROMPT"] == nil,
+              [nil, "none"].contains(ProcessInfo.processInfo.environment["SSH_ASKPASS_PROMPT"]),
               let data = exchange(path: path,
                                   request: "password:" + arguments[1].trimmingCharacters(in: .whitespacesAndNewlines),
                                   executable: executable),
