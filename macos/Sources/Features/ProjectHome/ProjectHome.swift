@@ -724,7 +724,7 @@ final class ProjectHomeController: NSWindowController, NSWindowDelegate {
         _ = controller.showWindowSafely(nil)
     }
 
-    private init(parent: TerminalWindow) {
+    private init(parent: NSWindow) {
         let window = NSWindow(
             contentRect: parent.frame,
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
