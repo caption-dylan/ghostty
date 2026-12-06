@@ -19,7 +19,7 @@ import Testing
     }
 
     @Test func rejectsHostAndOptionInjection() {
-        for host in ["-oProxyCommand=evil", "host;id", "host\nid", "$(id)", "a b"] {
+        for host in ["-oProxyCommand=evil", "host;id", "host\nid", "host\n", "$(id)", "a b"] {
             var value = server()
             value.host = host
             #expect(value.command == nil)

@@ -40,7 +40,8 @@ struct SSHServer: Codable, Identifiable, Sendable {
 
     /// Restrict values interpreted by OpenSSH as options or host/user expressions.
     private static func matches(_ value: String, _ pattern: String) -> Bool {
-        value.range(of: pattern, options: .regularExpression) != nil
+        guard let range = value.range(of: pattern, options: .regularExpression) else { return false }
+        return range == value.startIndex..<value.endIndex
     }
 
     var validationError: String? {
