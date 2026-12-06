@@ -374,8 +374,10 @@ private struct ProjectHomeCardRowLayout: Layout {
     }
 }
 
-private struct ProjectHomeSearchField: View {
+/// Shared launcher search field. Keep the focus and resting borders consistent.
+struct ProjectHomeSearchField: View {
     @Binding var text: String
+    var prompt = "Search projects"
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -383,10 +385,10 @@ private struct ProjectHomeSearchField: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            TextField("Search projects", text: $text)
+            TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .focused($focused)
-                .accessibilityLabel("Search projects")
+                .accessibilityLabel(prompt)
             if !text.isEmpty {
                 Button {
                     text = ""

@@ -2,6 +2,14 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+private enum SSHHomeDesign {
+    static let cardWidth: CGFloat = 356
+    static let cardSpacing: CGFloat = 12
+    static let cardInset: CGFloat = 12
+    static let cardRadius: CGFloat = 12
+    static let columns = [GridItem(.adaptive(minimum: cardWidth), spacing: cardSpacing, alignment: .topLeading)]
+}
+
 @MainActor
 struct SSHHomeView: View {
     @ObservedObject var store: SSHStore
@@ -16,6 +24,7 @@ struct SSHHomeView: View {
     @State private var showSettings = false
     @State private var selectedSessions: SSHServer?
     @State private var selectedServerId: UUID?
+    @State private var selectedSectionId: String?
     @ObservedObject private var sessions = SSHSessions.shared
 
     var body: some View {
@@ -55,16 +64,7 @@ struct SSHHomeView: View {
             }
             .disabled(!store.ready || store.busy)
 
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search servers", text: $store.query)
-                    .textFieldStyle(.plain)
-                if !store.query.isEmpty {
-                    SSHIcon("xmark.circle.fill", "Clear search") { store.query = "" }
-                }
-            }
-            .padding(7)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            ProjectHomeSearchField(text: $store.query, prompt: "Search servers")
 
             if !store.ready {
                 VStack(spacing: 10) {
@@ -81,34 +81,20 @@ struct SSHHomeView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
+                    LazyVGrid(columns: SSHHomeDesign.columns, alignment: .leading, spacing: SSHHomeDesign.cardSpacing) {
                         ForEach(store.sections) { section in
-                            sectionHeader(section)
-                            if section.group?.collapsed != true || !store.query.isEmpty {
-                                ForEach(section.servers) { server in
-                                    SSHServerRow(server: server, connect: connect,
-                                                 sessionCount: sessions.activeCounts[server.id, default: 0],
-                                                 selected: selectedServerId == server.id && section.id != "common",
-                                                 select: { selectedServerId = server.id },
-                                                 showSessions: { selectedSessions = server },
-                                                 move: store.catalog.sort == .manual && section.id != "common" ? { offset in
-                                        Task { await store.moveServer(server, by: offset) }
-                                    } : nil, edit: { editingServer = server },
-                                                 favorite: { toggleFavorite(server) }, delete: {
-                                        deletingServer = server
-                                        confirmingDelete = true
-                                    })
-                                    .dropDestination(for: String.self) { items, _ in
-                                        guard store.catalog.sort == .manual, section.id != "common",
-                                              let item = items.first, item.hasPrefix("ghostty-ssh-server:"),
-                                              let id = UUID(uuidString: String(item.dropFirst("ghostty-ssh-server:".count))) else { return false }
-                                        Task { await store.reorderServer(from: id, to: server.id) }
-                                        return true
+                            Section {
+                                if section.group?.collapsed != true || !store.query.isEmpty {
+                                    ForEach(section.servers) { server in
+                                        serverCard(server, in: section)
                                     }
                                 }
+                            } header: {
+                                sectionHeader(section)
                             }
                         }
                     }
+                    .padding(.vertical, 4)
                     .disabled(store.busy)
                 }
             }
@@ -173,6 +159,29 @@ struct SSHHomeView: View {
         }
     }
 
+    private func serverCard(_ server: SSHServer, in section: SSHCatalog.Section) -> some View {
+        let manual = store.catalog.sort == .manual && section.id != "common"
+        return SSHServerCard(
+            server: server, connect: connect,
+            sessionCount: sessions.activeCounts[server.id, default: 0],
+            selected: selectedServerId == server.id && selectedSectionId == section.id,
+            select: { selectedServerId = server.id; selectedSectionId = section.id },
+            showSessions: { selectedSessions = server },
+            move: manual ? { offset in
+                Task { await store.moveServer(server, by: offset) }
+            } : nil,
+            edit: { editingServer = server },
+            favorite: { toggleFavorite(server) },
+            delete: { deletingServer = server; confirmingDelete = true }
+        )
+        .dropDestination(for: String.self) { items, _ in
+            guard manual, let item = items.first, item.hasPrefix("ghostty-ssh-server:"),
+                  let id = UUID(uuidString: String(item.dropFirst("ghostty-ssh-server:".count))) else { return false }
+            Task { await store.reorderServer(from: id, to: server.id) }
+            return true
+        }
+    }
+
     private func sectionHeader(_ section: SSHCatalog.Section) -> some View {
         HStack(spacing: 5) {
             if let group = section.group {
@@ -182,8 +191,12 @@ struct SSHHomeView: View {
                     Task { await store.save(next) }
                 }
             }
+            Image(systemName: section.id == "common" ? "star" : "folder")
+                .accessibilityHidden(true)
             Text(section.title).font(.subheadline.weight(.semibold))
-            Spacer()
+                .foregroundStyle(.primary)
+            Text("\(section.servers.count)").font(.caption.monospacedDigit())
+            Spacer(minLength: 8)
             if section.id != "common" {
                 SSHIcon("plus", "Add server to group") {
                     editingServer = store.catalog.newServer(groupId: section.group?.id)
@@ -204,6 +217,7 @@ struct SSHHomeView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(.secondary)
         .dropDestination(for: String.self) { items, _ in
             guard store.catalog.sort == .manual, let group = section.group,
@@ -249,7 +263,7 @@ struct SSHIcon: View {
     }
 }
 
-private struct SSHServerRow: View {
+private struct SSHServerCard: View {
     let server: SSHServer
     let connect: (SSHServer, SSHLaunchMode?) -> Void
     let sessionCount: Int
@@ -260,38 +274,74 @@ private struct SSHServerRow: View {
     let edit: () -> Void
     let favorite: () -> Void
     let delete: () -> Void
+    @State private var hovered = false
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var copied = false
     @State private var copyFailed = false
     @State private var copyTask: Task<Void, Never>?
 
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: SSHHomeDesign.cardRadius)
+    }
+
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack {
-                identity
-                Spacer(minLength: 8)
-                actions
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                identity
-                actions
-            }
+        VStack(alignment: .leading, spacing: 8) {
+            identity
+            Divider()
+            actions
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(8)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(
-            selected ? Color.accentColor.opacity(0.6) : Color.clear, lineWidth: 1))
-        .onDisappear { copyTask?.cancel(); copied = false; copyFailed = false }
+        .padding(SSHHomeDesign.cardInset)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Color(nsColor: .controlBackgroundColor), in: shape)
+        .overlay {
+            shape.fill(Color.primary.opacity(hovered ? 0.045 : 0))
+                .allowsHitTesting(false)
+        }
+        .overlay {
+            shape.strokeBorder(
+                selected ? Color.accentColor : hovered ? Color.accentColor.opacity(0.65)
+                    : Color.primary.opacity(contrast == .increased ? 0.5 : 0.18),
+                lineWidth: selected || hovered || contrast == .increased ? 1.5 : 1
+            )
+            .allowsHitTesting(false)
+        }
+        .onHover { hovered = $0 }
+        .onDisappear {
+            copyTask?.cancel()
+            copied = false
+            copyFailed = false
+            hovered = false
+        }
     }
 
     private var identity: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(server.name).font(.body.weight(.medium)).lineLimit(1)
-            Text(server.address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        HStack(spacing: 8) {
+            Image(systemName: "server.rack")
+                .font(.title3)
+                .foregroundStyle(selected || hovered ? Color.accentColor : Color.secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(server.name).font(.headline).lineLimit(1).truncationMode(.middle)
+                Text(server.address).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+            if sessionCount > 0 {
+                HStack(spacing: 4) {
+                    Circle().fill(Color.green).frame(width: 6, height: 6)
+                    Text("\(sessionCount)").font(.caption.monospacedDigit())
+                }
+                .foregroundStyle(.secondary)
+                .help("\(sessionCount) active sessions")
+                .accessibilityLabel("\(sessionCount) active sessions")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { select(); connect(server, nil) }
         .onTapGesture { select() }
+        .help(server.name + " — " + server.address)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { connect(server, nil) }
     }
@@ -307,7 +357,6 @@ private struct SSHServerRow: View {
             SSHIcon("macwindow.badge.plus", "Connect in new window") { connect(server, .window) }
             SSHIcon("rectangle.split.2x1", "Connect in new split") { connect(server, .split) }
             SSHIcon("rectangle.stack", "Sessions (\(sessionCount) active)", action: showSessions)
-            if sessionCount > 0 { Text("\(sessionCount)").font(.caption.monospacedDigit()) }
             Divider().frame(height: 16)
             SSHIcon(server.favorite ? "star.fill" : "star", "Toggle favorite", action: favorite)
             SSHIcon(copied ? "checkmark" : copyFailed ? "exclamationmark.circle" : "document.on.document",
@@ -316,6 +365,8 @@ private struct SSHServerRow: View {
             Divider().frame(height: 16)
             if let move {
                 Image(systemName: "line.3.horizontal")
+                    .frame(width: 28, height: 28)
+                    .foregroundStyle(.secondary)
                     .help("Drag server to reorder")
                     .draggable("ghostty-ssh-server:" + server.id.uuidString)
                 SSHIcon("chevron.up", "Move server up") { move(-1) }
@@ -324,7 +375,7 @@ private struct SSHServerRow: View {
             SSHIcon("square.and.pencil", "Edit server", action: edit)
             SSHIcon("trash", "Delete server", action: delete)
         }
-        .fixedSize()
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func copy() {

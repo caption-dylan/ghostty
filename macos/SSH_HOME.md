@@ -7,6 +7,9 @@ connection success.
 
 - Add/edit/delete servers and groups; favorites and frequent connections;
   multi-keyword search and manual ordering via drag handles or up/down buttons; select a server and press Return.
+- The SSH launcher uses the Projects search field and a single lazy adaptive card grid
+  (356-point minimum card width). Frequent servers and group headers remain separate;
+  server actions stay visible and cards use lightweight hover/selection borders.
 - Launch in tab, window or right split (new tab fallback when no terminal exists).
 - Open session lists, focus, close, or start a fresh connection.
 - Preview pasted SSH commands, URLs, grouped records and literal config hosts;
