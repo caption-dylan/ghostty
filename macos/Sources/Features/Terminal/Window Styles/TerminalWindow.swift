@@ -25,9 +25,11 @@ class TerminalWindow: NSWindow {
     /// Update notification UI in titlebar
     private let updateAccessory = NSTitlebarAccessoryViewController()
 
-    /// A fixed launcher beside the native tabs when project home is configured.
-    private let projectHomeAccessory = NSTitlebarAccessoryViewController()
-    private let sshHomeAccessory = NSTitlebarAccessoryViewController()
+    /// Keep launcher buttons in one frame-based accessory. AppKit owns the root origin.
+    private let launcherAccessory = NSTitlebarAccessoryViewController()
+    private let launcherContainer = NSView(frame: NSRect(x: 0, y: 0, width: 64, height: 28))
+    private var projectHomeButton: NSButton?
+    private var sshHomeButton: NSButton?
 
     /// Visual indicator that mirrors the selected tab color.
     private lazy var tabColorIndicator: NSHostingView<TabColorIndicatorView> = {
@@ -146,9 +148,9 @@ class TerminalWindow: NSWindow {
             homeButton.isBordered = false
             homeButton.toolTip = "Projects"
             homeButton.frame = NSRect(x: 0, y: 0, width: 32, height: 28)
-            projectHomeAccessory.layoutAttribute = .left
-            projectHomeAccessory.view = homeButton
-            refreshProjectHomeAccessory()
+            projectHomeButton = homeButton
+            homeButton.setAccessibilityLabel("Projects")
+            launcherContainer.addSubview(homeButton)
 
             let sshButton = NSButton(
                 image: NSImage(systemSymbolName: "server.rack", accessibilityDescription: "SSH") ?? NSImage(),
@@ -158,9 +160,16 @@ class TerminalWindow: NSWindow {
             sshButton.isBordered = false
             sshButton.toolTip = "SSH"
             sshButton.frame = NSRect(x: 0, y: 0, width: 32, height: 28)
-            sshHomeAccessory.layoutAttribute = .left
-            sshHomeAccessory.view = sshButton
-            addTitlebarAccessoryViewController(sshHomeAccessory)
+            sshHomeButton = sshButton
+            sshButton.setAccessibilityLabel("SSH")
+            launcherContainer.addSubview(sshButton)
+
+            // Build the entire launcher before attaching it to the window.
+            launcherAccessory.identifier = .init("GhosttyLauncher")
+            launcherAccessory.layoutAttribute = .left
+            launcherAccessory.view = launcherContainer
+            refreshProjectHomeAccessory()
+            addTitlebarAccessoryViewController(launcherAccessory)
 
             resetZoomAccessory.layoutAttribute = .right
             resetZoomAccessory.view = NSHostingView(rootView: ResetZoomAccessoryView(
@@ -233,11 +242,17 @@ class TerminalWindow: NSWindow {
     }
 
     func refreshProjectHomeAccessory() {
-        let currentIndex = titlebarAccessoryViewControllers.firstIndex(of: projectHomeAccessory)
-        if ProjectHome.configuration() != nil, styleMask.contains(.titled) {
-            if currentIndex == nil { addTitlebarAccessoryViewController(projectHomeAccessory) }
-        } else if let currentIndex {
-            removeTitlebarAccessoryViewController(at: currentIndex)
+        guard let projectHomeButton, let sshHomeButton else { return }
+        let projectsAvailable = ProjectHome.configuration() != nil
+        projectHomeButton.isHidden = !projectsAvailable
+        let x: CGFloat = projectsAvailable ? 32 : 0
+        if sshHomeButton.frame.origin.x != x {
+            sshHomeButton.setFrameOrigin(NSPoint(x: x, y: 0))
+        }
+        let size = NSSize(width: x + 32, height: 28)
+        if launcherContainer.frame.size != size {
+            // Resize only: changing the accessory root origin violates AppKit's contract.
+            launcherContainer.setFrameSize(size)
         }
     }
 

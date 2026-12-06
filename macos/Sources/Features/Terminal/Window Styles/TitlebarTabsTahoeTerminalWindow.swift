@@ -125,6 +125,10 @@ class TitlebarTabsTahoeTerminalWindow: TransparentTitlebarTerminalWindow, NSTool
 
     // MARK: Tab Bar Setup
 
+    private weak var constrainedTabBarClipView: NSView?
+    private weak var constrainedToolbarView: NSView?
+    private var tabBarConstraints: [NSLayoutConstraint] = []
+
     private var tabBarObserver: NSObjectProtocol? {
         didSet {
             // When we change this we want to clear our old observer
@@ -167,7 +171,6 @@ class TitlebarTabsTahoeTerminalWindow: TransparentTitlebarTerminalWindow, NSTool
         // macOS 26: NSTitlebarAccessoryClipView
         // macOS 27(beta 2): NSTitlebarAccessoryContainerView
         guard let clipView = tabBarView.firstSuperview(withClassName: "NSTitlebarAccessoryClipView") ?? tabBarView.firstSuperview(withClassName: "NSTitlebarAccessoryContainerView") else { return }
-        guard let accessoryView = clipView.subviews[safe: 0] else { return }
         guard let toolbarView = titlebarView.firstDescendant(withClassName: "NSToolbarView") else { return }
 
         // Keep the tab bar from stretching vertically by matching its height
@@ -188,25 +191,26 @@ class TitlebarTabsTahoeTerminalWindow: TransparentTitlebarTerminalWindow, NSTool
         case .visible: 70
         }
 
-        // Constrain the accessory clip view (the parent of the accessory view
-        // usually that clips the children) to the container view.
+        // Move only the enclosing clip view. The accessory controller owns the
+        // origin of its root view; pinning that root with our own constraints can
+        // raise NSInternalInconsistencyException while restored windows are ordered.
         clipView.translatesAutoresizingMaskIntoConstraints = false
-        accessoryView.translatesAutoresizingMaskIntoConstraints = false
-
-        // Setup all our constraints
-        NSLayoutConstraint.activate([
-            clipView.leftAnchor.constraint(equalTo: container.leftAnchor, constant: leftPadding),
-            clipView.rightAnchor.constraint(equalTo: container.rightAnchor),
-            clipView.topAnchor.constraint(equalTo: container.topAnchor, constant: 2),
-            clipView.heightAnchor.constraint(equalTo: container.heightAnchor),
-            accessoryView.leftAnchor.constraint(equalTo: clipView.leftAnchor),
-            accessoryView.rightAnchor.constraint(equalTo: clipView.rightAnchor),
-            accessoryView.topAnchor.constraint(equalTo: clipView.topAnchor),
-            accessoryView.heightAnchor.constraint(equalTo: clipView.heightAnchor),
-        ])
-
+        if constrainedTabBarClipView !== clipView || constrainedToolbarView !== container
+            || !tabBarConstraints.allSatisfy(\.isActive) {
+            NSLayoutConstraint.deactivate(tabBarConstraints)
+            constrainedTabBarClipView = clipView
+            constrainedToolbarView = container
+            tabBarConstraints = [
+                clipView.leftAnchor.constraint(equalTo: container.leftAnchor, constant: leftPadding),
+                clipView.rightAnchor.constraint(equalTo: container.rightAnchor),
+                clipView.topAnchor.constraint(equalTo: container.topAnchor, constant: 2),
+                clipView.heightAnchor.constraint(equalTo: container.heightAnchor),
+            ]
+            NSLayoutConstraint.activate(tabBarConstraints)
+        } else if let leading = tabBarConstraints.first, leading.constant != leftPadding {
+            leading.constant = leftPadding
+        }
         clipView.needsLayout = true
-        accessoryView.needsLayout = true
 
         if #available(macOS 27.0, *) {
             // Add some delay to cover the case where:
@@ -245,8 +249,12 @@ class TitlebarTabsTahoeTerminalWindow: TransparentTitlebarTerminalWindow, NSTool
             self.viewModel.hasTabBar = false
         }
 
-        // Clear our observations
+        // Clear our observations and constraints when AppKit removes the tab bar.
         self.tabBarObserver = nil
+        NSLayoutConstraint.deactivate(tabBarConstraints)
+        tabBarConstraints.removeAll()
+        constrainedTabBarClipView = nil
+        constrainedToolbarView = nil
     }
 
     // MARK: NSToolbarDelegate
