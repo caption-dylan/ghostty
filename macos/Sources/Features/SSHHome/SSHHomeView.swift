@@ -86,7 +86,7 @@ struct SSHHomeView: View {
                             if section.group?.collapsed != true || !store.query.isEmpty {
                                 ForEach(section.servers) { server in
                                     SSHServerRow(server: server, connect: connect,
-                                                 sessionCount: sessions.sessions(for: server.id).filter(\.active).count,
+                                                 sessionCount: sessions.activeCounts[server.id, default: 0],
                                                  showSessions: { selectedSessions = server },
                                                  move: store.catalog.sort == .manual && section.id != "common" ? { offset in
                                         Task { await store.moveServer(server, by: offset) }
@@ -111,7 +111,12 @@ struct SSHHomeView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .task { await store.load() }
         .sheet(isPresented: $showSettings) {
-            SSHSettingsView(store: store).padding(20).frame(width: 460)
+            VStack(alignment: .trailing) {
+                SSHSettingsView(store: store)
+                Button("Close") { showSettings = false }.keyboardShortcut(.cancelAction)
+            }
+            .padding(20)
+            .frame(width: 460)
         }
         .sheet(item: $selectedSessions) { server in
             SSHSessionsView(server: server, connect: connect)
@@ -312,6 +317,9 @@ private struct SSHServerEditor: View {
     @State private var password = ""
     @State private var showPassword = false
     @State private var removePassword = false
+    @State private var passwordCopied = false
+    @State private var passwordCopyFailed = false
+    @State private var passwordCopyTask: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -355,7 +363,7 @@ private struct SSHServerEditor: View {
                         }
                     }
                     if store.hasPassword(server) {
-                        Button("Reveal saved password") {
+                        SSHIcon("eye", "Reveal saved password") {
                             Task {
                                 if let saved = await store.revealPassword(server) {
                                     password = saved
@@ -363,9 +371,19 @@ private struct SSHServerEditor: View {
                                 }
                             }
                         }
-                        Toggle("Remove saved password", isOn: $removePassword)
                     }
-                    Text("OpenSSH prompts for authentication in the terminal.").font(.caption)
+                    Text("OpenSSH prompts for authentication in the terminal. Copy passwords only when needed; clipboard contents are visible to other apps.").font(.caption)
+                }
+                if store.hasPassword(server) {
+                    Toggle("Remove saved password", isOn: $removePassword)
+                }
+                if server.authentication == .password {
+                    SSHIcon(passwordCopied ? "checkmark" : passwordCopyFailed ? "exclamationmark.circle" : "document.on.document",
+                            passwordCopied ? "Copied" : passwordCopyFailed ? "Copy failed" : "Copy password explicitly") {
+                        copyPassword()
+                    }
+                    .foregroundStyle(passwordCopied ? Color.green : passwordCopyFailed ? Color.red : Color.primary)
+                    .disabled(store.busy || (password.isEmpty && !store.hasPassword(server)))
                 }
                 TextField("Notes", text: $server.remark)
             }
@@ -385,6 +403,36 @@ private struct SSHServerEditor: View {
         }
         .padding(20)
         .frame(width: 460)
+        .onDisappear {
+            password = ""
+            passwordCopyTask?.cancel()
+        }
+        .onChange(of: store.vaultUnlocked) { unlocked in
+            if !unlocked { showPassword = false; password = "" }
+        }
+    }
+
+    private func copyPassword() {
+        passwordCopyTask?.cancel()
+        passwordCopyTask = Task { @MainActor in
+            let value: String?
+            if password.isEmpty {
+                value = await store.revealPassword(server)
+            } else {
+                value = password
+            }
+            guard !Task.isCancelled else { return }
+            if let value {
+                NSPasteboard.general.clearContents()
+                passwordCopied = NSPasteboard.general.setString(value, forType: .string)
+            } else {
+                passwordCopied = false
+            }
+            passwordCopyFailed = !passwordCopied
+            do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
+            passwordCopied = false
+            passwordCopyFailed = false
+        }
     }
 
     private func save(connectAfter: Bool) {

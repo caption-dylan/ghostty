@@ -42,7 +42,8 @@ struct SSHImportView: View {
                             }
                             TextField("Group", text: $candidate.group).frame(width: 110)
                             Button {
-                                candidates.removeAll { $0.id == candidate.id }
+                                let id = candidate.id
+                                candidates.removeAll { $0.id == id }
                             } label: { Image(systemName: "trash") }
                             .buttonStyle(.plain)
                             .help("Exclude this server")

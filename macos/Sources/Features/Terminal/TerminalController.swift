@@ -1261,6 +1261,9 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     }
 
     override func windowWillClose(_ notification: Notification) {
+        if surfaceTree.contains(where: { $0.sshServerId != nil }) {
+            SSHSessions.shared.changed(excluding: self)
+        }
         super.windowWillClose(notification)
         cancelPendingInitialPresentation()
         self.relabelTabs()

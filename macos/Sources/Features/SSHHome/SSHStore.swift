@@ -100,7 +100,7 @@ final class SSHStore: ObservableObject {
             if let password, !password.isEmpty, server.authentication == .password {
                 next.credentials[id] = try await vault.seal(password, for: server,
                                                             hasCredentials: !next.credentials.isEmpty)
-            } else if removePassword || server.authentication != .password {
+            } else if removePassword {
                 next.credentials.removeValue(forKey: id)
             } else if let previous, previous.credentialContext != server.credentialContext,
                       next.credentials[id] != nil {
@@ -231,7 +231,7 @@ final class SSHStore: ObservableObject {
                 if let password = candidate.password, !password.isEmpty {
                     server.authentication = .password
                     next.credentials[server.id.uuidString] = try await vault.seal(
-                        password, for: server, hasCredentials: !next.credentials.isEmpty)
+                        password, for: server, hasCredentials: !catalog.credentials.isEmpty || !next.credentials.isEmpty)
                 }
                 if let matching, conflict == .update { next.servers[matching] = server }
                 else { next.servers.append(server) }
