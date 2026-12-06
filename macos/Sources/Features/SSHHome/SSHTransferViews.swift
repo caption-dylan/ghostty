@@ -182,7 +182,8 @@ struct SSHExportView: View {
             catalog.groups.removeAll { $0.id.uuidString != id }
         } else if scope.hasPrefix("server:") {
             catalog.servers.removeAll { $0.id.uuidString != String(scope.dropFirst(7)) }
-            catalog.groups.removeAll { group in !catalog.servers.contains { $0.groupId == group.id } }
+            let ids = Set(catalog.servers.compactMap(\.groupId))
+            catalog.groups.removeAll { !ids.contains($0.id) }
         }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = format == "json" ? "ghostty-ssh.json" : "ghostty-ssh-config"

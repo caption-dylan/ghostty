@@ -42,7 +42,10 @@ class BaseTerminalController: NSWindowController,
 
     /// The currently focused surface.
     var focusedSurface: Ghostty.SurfaceView? {
-        didSet { syncFocusToSurfaceTree() }
+        didSet {
+            syncFocusToSurfaceTree()
+            if oldValue?.sshServerName != nil || focusedSurface?.sshServerName != nil { applyTitleToWindow() }
+        }
     }
 
     /// The tree of splits within this terminal window.
@@ -50,6 +53,10 @@ class BaseTerminalController: NSWindowController,
         didSet {
             Self.updateSurfaceControllers(self, from: oldValue, to: surfaceTree)
             surfaceTreeDidChange(from: oldValue, to: surfaceTree)
+            if oldValue.contains(where: { $0.sshServerId != nil })
+                || surfaceTree.contains(where: { $0.sshServerId != nil }) {
+                Task { @MainActor in SSHSessions.shared.changed() }
+            }
         }
     }
 
@@ -926,6 +933,8 @@ class BaseTerminalController: NSWindowController,
         applyTitleToWindow()
     }
 
+    func refreshSSHSessionTitle() { applyTitleToWindow() }
+
     private func applyTitleToWindow() {
         guard let window else { return }
 
@@ -938,7 +947,7 @@ class BaseTerminalController: NSWindowController,
             title = lastComputedTitle
         }
 
-        window.title = ProjectHome.tabTitle(projectName: projectName, title: title)
+        window.title = ProjectHome.tabTitle(projectName: focusedSurface?.sshServerName ?? projectName, title: title)
     }
 
     func pwdDidChange(to: URL?) {

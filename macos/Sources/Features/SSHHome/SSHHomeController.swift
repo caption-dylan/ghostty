@@ -43,8 +43,8 @@ final class SSHHomeController: NSWindowController, NSWindowDelegate {
         accessory.layoutAttribute = .left
         accessory.view = container
         window.addTitlebarAccessoryViewController(accessory)
-        window.contentView = NSHostingView(rootView: SSHHomeView(store: store) { [weak self] server, newWindow in
-            self?.connect(server, newWindow: newWindow)
+        window.contentView = NSHostingView(rootView: SSHHomeView(store: store) { [weak self] server, mode in
+            self?.connect(server, mode: mode)
         })
     }
 
@@ -76,22 +76,46 @@ final class SSHHomeController: NSWindowController, NSWindowDelegate {
         return button
     }
 
-    private func connect(_ server: SSHServer, newWindow: Bool) {
+    private func connect(_ server: SSHServer, mode: SSHLaunchMode?) {
         guard let app = NSApp.delegate as? AppDelegate, let window, !store.busy,
-              let command = server.command else { return }
+              let command = server.command(settings: store.catalog.settings) else { return }
         var config = Ghostty.SurfaceConfiguration()
         config.command = command
         config.workingDirectory = NSHomeDirectory()
-        let controller: TerminalController?
-        if newWindow {
-            controller = TerminalController.newWindow(app.ghostty, withBaseConfig: config,
-                                                      withParent: window, projectName: server.name)
-        } else {
-            controller = TerminalController.newTab(app.ghostty, from: window, withBaseConfig: config,
-                                                   projectName: server.name)
+        let selected = mode ?? store.catalog.settings.launchMode
+        var surface: Ghostty.SurfaceView?
+        if selected == .split {
+            let parent = window.tabGroup?.windows.compactMap { $0.windowController as? TerminalController }
+                .first(where: { $0.focusedSurface != nil })
+            if let parent, let focused = parent.focusedSurface {
+                surface = parent.newSplit(at: focused, direction: .right, baseConfig: config)
+                if let surface { parent.focusSurface(surface) }
+            }
         }
-        // This is a terminal session launch, not evidence of successful authentication.
-        guard controller?.window != nil else { return }
+        if surface == nil {
+            let controller: TerminalController?
+            if selected == .window {
+                controller = TerminalController.newWindow(app.ghostty, withBaseConfig: config,
+                                                          withParent: window, projectName: server.name)
+            } else {
+                controller = TerminalController.newTab(app.ghostty, from: window, withBaseConfig: config,
+                                                       projectName: server.name)
+            }
+            surface = controller?.focusedSurface
+            if surface == nil, let controller, case .leaf(let initial) = controller.surfaceTree.root {
+                surface = initial
+            }
+        }
+        guard let surface, surface.surface != nil else {
+            store.error = "Could not launch SSH terminal."
+            return
+        }
+        surface.sshServerId = server.id
+        surface.sshServerName = server.name
+        if let owner = BaseTerminalController.controller(owning: surface) {
+            owner.refreshSSHSessionTitle()
+        }
+        SSHSessions.shared.changed()
         Task { await store.launched(server.id) }
     }
 }

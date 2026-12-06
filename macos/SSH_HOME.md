@@ -1,20 +1,35 @@
-# SSH home — initial implementation
+# SSH home
 
-The SSH title-bar icon opens an independent native launcher tab, even when
-Projects is not configured. OpenSSH handles host verification and interactive
-authentication. The launcher never records passwords or private key contents.
+Open the SSH title-bar icon from any terminal or Projects tab. No Projects
+directory is required. The launcher uses the existing native terminal surfaces,
+tabs, windows and splits. Session labels report process state, not authenticated
+connection success.
 
-- Add/edit/delete hosts and groups, move hosts via the group picker.
-- Search in-memory metadata, sort, favorite, and view frequent connections.
-- Launch native terminal tabs/windows; server name remains the title prefix.
-- Use password prompts, local private keys, SSH agent or local SSH config aliases.
-- Configuration is stored as an atomically written JSON file in Application Support.
-- Deleting a group moves its servers to Ungrouped.
+- Add/edit/delete servers and groups; favorites and frequent connections;
+  multi-keyword search and manual ordering with up/down buttons.
+- Launch in tab, window or right split (new tab fallback when no terminal exists).
+- Open session lists, focus, close, or start a fresh connection.
+- Preview pasted SSH commands, URLs, grouped records and literal config hosts;
+  import JSON and local config aliases; export JSON or direct-host SSH Config.
+- Configure defaults in the SSH settings category or launcher settings.
+- Save passwords explicitly: one app-scoped Keychain item stores the random AES
+  key; independently authenticated ciphertext is saved in the same atomic
+  catalog transaction, not in per-server Keychain items.
+- Saved passwords can be explicitly revealed in the editor. Changing the target
+  requires a new password or removal; deleting a server removes its ciphertext.
+- No automatic credential submission: OpenSSH prompts interactively, including
+  host trust, password, passphrase and MFA. No password in argv, environment,
+  terminal injection or export. A validated, packaged AskPass helper and
+  authenticated session IPC would be necessary before enabling automatic login.
+- Imported local aliases delegate complex configuration to OpenSSH at connection
+  time; Include files are not recursively enumerated by the importer. Unsupported
+  directives/blocks are not executed by the importer.
+- No background network polling, auto-reconnect or startup SSH connection.
 
-This is an initial implementation. Unified Keychain/CryptoKit vault, automatic
-password authentication, batch import/export, splits, session lifecycle controls,
-manual reorder controls, settings integration and performance measurement are
-not included yet. The launch count records terminal launches, not authentication.
+The catalog is stored in Application Support. The credential field is versioned,
+written with owner-only permissions and excluded from exported catalogs.
+Keychain availability and code-signing ACLs may still cause macOS authorization.
 
-Validation on macOS: `macos/build.nu --configuration Debug`,
-`macos/build.nu --configuration Release`, and `macos/build.nu --action test`.
+Validation: run macos/build.nu --configuration Debug,
+macos/build.nu --configuration Release, and macos/build.nu --action test.
+Actual macOS integration, Keychain and Instruments testing remain required.

@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 @MainActor
 struct SSHHomeView: View {
     @ObservedObject var store: SSHStore
-    let connect: (SSHServer, Bool) -> Void
+    let connect: (SSHServer, SSHLaunchMode?) -> Void
     @State private var editingServer: SSHServer?
     @State private var editingGroup: SSHGroup?
     @State private var deletingServer: SSHServer?
@@ -13,6 +13,9 @@ struct SSHHomeView: View {
     @State private var confirmingDelete = false
     @State private var showImport = false
     @State private var showExport = false
+    @State private var showSettings = false
+    @State private var selectedSessions: SSHServer?
+    @ObservedObject private var sessions = SSHSessions.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -46,7 +49,8 @@ struct SSHHomeView: View {
                 SSHIcon("square.and.arrow.down", "Import configuration") { showImport = true }
                 SSHIcon("square.and.arrow.up", "Export configuration") { showExport = true }
                 SSHIcon("folder.badge.plus", "Add group") { editingGroup = SSHGroup() }
-                SSHIcon("plus", "Add server") { editingServer = SSHServer() }
+                SSHIcon("gearshape", "SSH settings") { showSettings = true }
+                SSHIcon("plus", "Add server") { editingServer = store.catalog.newServer() }
             }
             .disabled(!store.ready || store.busy)
 
@@ -81,7 +85,12 @@ struct SSHHomeView: View {
                             sectionHeader(section)
                             if section.group?.collapsed != true || !store.query.isEmpty {
                                 ForEach(section.servers) { server in
-                                    SSHServerRow(server: server, connect: connect, edit: { editingServer = server },
+                                    SSHServerRow(server: server, connect: connect,
+                                                 sessionCount: sessions.sessions(for: server.id).filter(\.active).count,
+                                                 showSessions: { selectedSessions = server },
+                                                 move: store.catalog.sort == .manual && section.id != "common" ? { offset in
+                                        Task { await store.moveServer(server, by: offset) }
+                                    } : nil, edit: { editingServer = server },
                                                  favorite: { toggleFavorite(server) }, delete: {
                                         deletingServer = server
                                         confirmingDelete = true
@@ -101,6 +110,12 @@ struct SSHHomeView: View {
         .frame(minWidth: 480, minHeight: 320)
         .background(Color(nsColor: .windowBackgroundColor))
         .task { await store.load() }
+        .sheet(isPresented: $showSettings) {
+            SSHSettingsView(store: store).padding(20).frame(width: 460)
+        }
+        .sheet(item: $selectedSessions) { server in
+            SSHSessionsView(server: server, connect: connect)
+        }
         .sheet(isPresented: $showImport) { SSHImportView(store: store) }
         .sheet(isPresented: $showExport) { SSHExportView(store: store) }
         .sheet(item: $editingServer) { server in
@@ -153,12 +168,14 @@ struct SSHHomeView: View {
             Spacer()
             if section.id != "common" {
                 SSHIcon("plus", "Add server to group") {
-                    var server = SSHServer()
-                    server.groupId = section.group?.id
-                    editingServer = server
+                    editingServer = store.catalog.newServer(groupId: section.group?.id)
                 }
             }
             if let group = section.group {
+                if store.catalog.sort == .manual {
+                    SSHIcon("chevron.up", "Move group up") { Task { await store.moveGroup(group, by: -1) } }
+                    SSHIcon("chevron.down", "Move group down") { Task { await store.moveGroup(group, by: 1) } }
+                }
                 SSHIcon("square.and.pencil", "Edit group") { editingGroup = group }
                 SSHIcon("trash", "Delete group") {
                     deletingGroup = group
@@ -176,7 +193,7 @@ struct SSHHomeView: View {
     }
 }
 
-private struct SSHIcon: View {
+struct SSHIcon: View {
     let symbol: String
     let title: String
     let action: () -> Void
@@ -206,7 +223,10 @@ private struct SSHIcon: View {
 
 private struct SSHServerRow: View {
     let server: SSHServer
-    let connect: (SSHServer, Bool) -> Void
+    let connect: (SSHServer, SSHLaunchMode?) -> Void
+    let sessionCount: Int
+    let showSessions: () -> Void
+    let move: ((Int) -> Void)?
     let edit: () -> Void
     let favorite: () -> Void
     let delete: () -> Void
@@ -238,21 +258,28 @@ private struct SSHServerRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { connect(server, false) }
+        .onTapGesture(count: 2) { connect(server, nil) }
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { connect(server, false) }
+        .accessibilityAction { connect(server, nil) }
     }
 
     private var actions: some View {
         HStack(spacing: 1) {
-            SSHIcon("terminal", "Connect in new tab") { connect(server, false) }
-            SSHIcon("macwindow.badge.plus", "Connect in new window") { connect(server, true) }
+            SSHIcon("terminal", "Connect in new tab") { connect(server, .tab) }
+            SSHIcon("macwindow.badge.plus", "Connect in new window") { connect(server, .window) }
+            SSHIcon("rectangle.split.2x1", "Connect in new split") { connect(server, .split) }
+            SSHIcon("rectangle.stack", "Sessions (\(sessionCount) active)", action: showSessions)
+            if sessionCount > 0 { Text("\(sessionCount)").font(.caption.monospacedDigit()) }
             Divider().frame(height: 16)
             SSHIcon(server.favorite ? "star.fill" : "star", "Toggle favorite", action: favorite)
             SSHIcon(copied ? "checkmark" : copyFailed ? "exclamationmark.circle" : "document.on.document",
                     copied ? "Copied" : copyFailed ? "Copy failed" : "Copy SSH command", action: copy)
                 .foregroundStyle(copied ? Color.green : copyFailed ? Color.red : Color.primary)
             Divider().frame(height: 16)
+            if let move {
+                SSHIcon("chevron.up", "Move server up") { move(-1) }
+                SSHIcon("chevron.down", "Move server down") { move(1) }
+            }
             SSHIcon("square.and.pencil", "Edit server", action: edit)
             SSHIcon("trash", "Delete server", action: delete)
         }
@@ -280,7 +307,7 @@ private struct SSHServerRow: View {
 private struct SSHServerEditor: View {
     @State var server: SSHServer
     @ObservedObject var store: SSHStore
-    let connect: (SSHServer, Bool) -> Void
+    let connect: (SSHServer, SSHLaunchMode?) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var password = ""
     @State private var showPassword = false
@@ -366,7 +393,7 @@ private struct SSHServerEditor: View {
             if await store.save(server, password: removePassword ? nil : password, removePassword: removePassword) {
                 password = ""
                 dismiss()
-                if connectAfter { connect(server, false) }
+                if connectAfter { connect(server, nil) }
             }
         }
     }

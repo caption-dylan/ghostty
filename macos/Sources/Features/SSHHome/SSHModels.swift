@@ -91,9 +91,17 @@ struct SSHServer: Codable, Identifiable, Sendable {
 
     /// SurfaceConfiguration accepts a shell command string, not argv.
     /// Single-quote each validated argument, including paths containing spaces or quotes.
-    var command: String? {
-        arguments.map { args in
-            (["/usr/bin/ssh"] + args).map {
+    var command: String? { command(settings: nil) }
+
+    func command(settings: SSHPreferences?) -> String? {
+        arguments.map { original in
+            var args = original
+            if let settings, authentication != .configAlias {
+                args.insert(contentsOf: ["-o", "ConnectTimeout=\(max(1, settings.timeout))",
+                                         "-o", "ServerAliveInterval=\(max(0, settings.keepAliveInterval))",
+                                         "-o", "ServerAliveCountMax=\(max(1, settings.keepAliveCount))"], at: 0)
+            }
+            return (["/usr/bin/ssh"] + args).map {
                 "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'"
             }.joined(separator: " ")
         }
@@ -113,6 +121,11 @@ struct SSHCatalog: Codable, Sendable {
     // Optional fields preserve decoding of catalogs created in phase one.
     var encryptedPasswords: [String: Data]?
     var vaultVersion: Int?
+    var preferences: SSHPreferences?
+    var settings: SSHPreferences {
+        get { preferences ?? SSHPreferences() }
+        set { preferences = newValue }
+    }
 
     var credentials: [String: Data] {
         get { encryptedPasswords ?? [:] }
@@ -146,6 +159,10 @@ struct SSHCatalog: Codable, Sendable {
         let servers: [SSHServer]
     }
 
+    func newServer(groupId: UUID? = nil) -> SSHServer {
+        SSHServer(port: settings.port, username: settings.username, authentication: settings.authentication, groupId: groupId)
+    }
+
     func sections(query: String) -> [Section] {
         let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
         let names = Dictionary(groups.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
@@ -171,7 +188,7 @@ struct SSHCatalog: Codable, Sendable {
             if $0.connectCount != $1.connectCount { return $0.connectCount > $1.connectCount }
             return $0.id.uuidString < $1.id.uuidString
         }
-        if !common.isEmpty {
+        if settings.showFrequent, !common.isEmpty {
             result.append(.init(id: "common", group: nil, title: "Frequent servers", servers: Array(common.prefix(10))))
         }
         let grouped = Dictionary(grouping: ordered, by: \.groupId)
@@ -187,4 +204,28 @@ struct SSHCatalog: Codable, Sendable {
         }
         return result
     }
+}
+
+enum SSHLaunchMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case tab, window, split
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .tab: return "New tab"
+        case .window: return "New window"
+        case .split: return "New split"
+        }
+    }
+}
+
+struct SSHPreferences: Codable, Sendable {
+    var port = 22
+    var username = ""
+    var authentication = SSHServer.Authentication.standard
+    var launchMode = SSHLaunchMode.tab
+    var timeout = 15
+    var keepAliveInterval = 30
+    var keepAliveCount = 3
+    var showFrequent = true
+    var rememberCollapsed = true
 }

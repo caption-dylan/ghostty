@@ -166,12 +166,11 @@ enum SSHConfigParser {
                     server.authentication = .configAlias
                     server.alias = alias
                 } else {
-                    guard fields["proxyjump"] == nil, fields["proxycommand"] == nil,
-                          let host = fields["hostname"] ?? Optional(alias) else {
+                    guard fields["proxyjump"] == nil, fields["proxycommand"] == nil else {
                         rejected += 1
                         continue
                     }
-                    server.host = host
+                    server.host = fields["hostname"] ?? alias
                     server.username = fields["user"] ?? ""
                     if let port = fields["port"] {
                         guard let value = Int(port) else { rejected += 1; continue }

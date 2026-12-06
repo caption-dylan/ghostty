@@ -41,6 +41,9 @@ final class SSHStore: ObservableObject {
             guard catalog.vaultVersion == nil || catalog.vaultVersion == 1 else {
                 throw CocoaError(.fileReadCorruptFile)
             }
+            if !catalog.settings.rememberCollapsed {
+                for index in catalog.groups.indices { catalog.groups[index].collapsed = false }
+            }
             ready = true
             refresh()
         } catch {
@@ -201,7 +204,7 @@ final class SSHStore: ObservableObject {
                 var server = candidate.server
                 guard server.validationError == nil else { throw CocoaError(.fileReadCorruptFile) }
                 let matching = next.servers.firstIndex { $0.matchingIdentity == server.matchingIdentity }
-                if let matching, conflict == .skip { continue }
+                if matching != nil, conflict == .skip { continue }
                 if !candidate.group.isEmpty {
                     if let group = next.groups.first(where: { $0.name == candidate.group }) {
                         server.groupId = group.id
@@ -239,6 +242,23 @@ final class SSHStore: ObservableObject {
             vaultUnlocked = await vault.isUnlocked
             self.error = error.localizedDescription
             return false
+        }
+    }
+
+    func moveServer(_ server: SSHServer, by offset: Int) async {
+        await change { catalog in
+            let indices = catalog.servers.indices.filter { catalog.servers[$0].groupId == server.groupId }
+            guard let position = indices.firstIndex(where: { catalog.servers[$0].id == server.id }),
+                  indices.indices.contains(position + offset) else { return }
+            catalog.servers.swapAt(indices[position], indices[position + offset])
+        }
+    }
+
+    func moveGroup(_ group: SSHGroup, by offset: Int) async {
+        await change { catalog in
+            guard let index = catalog.groups.firstIndex(where: { $0.id == group.id }),
+                  catalog.groups.indices.contains(index + offset) else { return }
+            catalog.groups.swapAt(index, index + offset)
         }
     }
 

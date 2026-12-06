@@ -5,6 +5,16 @@ struct SettingsView: View {
     @EnvironmentObject private var appDelegate: AppDelegate
 
     var body: some View {
+        TabView {
+            general.tabItem { Label("General", systemImage: "gear") }
+            SSHSettingsView(store: SSHStore.shared)
+                .padding()
+                .tabItem { Label("SSH", systemImage: "server.rack") }
+        }
+        .frame(width: 520, height: 420)
+    }
+
+    private var general: some View {
         HStack {
             Image("AppIconImage")
                 .resizable()
@@ -20,7 +30,7 @@ struct SettingsView: View {
             }
         }
         .padding()
-        .frame(minWidth: 500, maxWidth: 500, minHeight: 156, maxHeight: 156)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

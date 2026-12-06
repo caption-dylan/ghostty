@@ -98,6 +98,9 @@ extension Ghostty {
 
         func setChildExitedMessage(_ message: ChildExitedMessage) {
             self.childExitedMessage = message
+            if let view = self as? Ghostty.SurfaceView, view.sshServerId != nil {
+                Task { @MainActor in SSHSessions.shared.changed() }
+            }
         }
 
         @MainActor
