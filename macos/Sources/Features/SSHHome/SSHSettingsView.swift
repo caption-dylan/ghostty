@@ -24,7 +24,7 @@ struct SSHSettingsView: View {
                 Picker("Server sort", selection: $sort) {
                     ForEach(SSHCatalog.Sort.allCases) { Text($0.title).tag($0) }
                 }
-                Toggle("Show frequent servers", isOn: $settings.showFrequent)
+                Toggle("Show favorites", isOn: $settings.showFrequent)
                 Toggle("Remember collapsed groups", isOn: $settings.rememberCollapsed)
                 Text("SSH config aliases retain their existing OpenSSH connection settings.")
                     .font(.caption).foregroundStyle(.secondary)

@@ -62,6 +62,36 @@ import Testing
         #expect(catalog.sections(query: "").first?.servers.first?.id == second.id)
     }
 
+    @Test func onlyExplicitFavoritesAppearInTopSection() {
+        var catalog = SSHCatalog()
+        var ungrouped = server("Ungrouped")
+        ungrouped.connectCount = 10
+        var grouped = server("Grouped")
+        grouped.groupId = catalog.groups[0].id
+        grouped.connectCount = 5
+        catalog.servers = [ungrouped, grouped]
+
+        var sections = catalog.sections(query: "")
+        #expect(!sections.contains { $0.id == "common" })
+        #expect(sections.first { $0.id == "ungrouped" }?.servers.map(\.id) == [ungrouped.id])
+        #expect(sections.first { $0.id == catalog.groups[0].id.uuidString }?.servers.map(\.id) == [grouped.id])
+
+        catalog.servers[0].favorite = true
+        sections = catalog.sections(query: "")
+        #expect(sections.first?.id == "common")
+        #expect(sections.first?.servers.map(\.id) == [ungrouped.id])
+        #expect(sections.first { $0.id == "ungrouped" }?.servers.map(\.id) == [ungrouped.id])
+
+        catalog.servers[0].favorite = false
+        #expect(!catalog.sections(query: "").contains { $0.id == "common" })
+        #expect(catalog.servers[0].connectCount == 10)
+        #expect(catalog.servers[0].groupId == nil)
+
+        catalog.servers[0].favorite = true
+        catalog.settings.showFrequent = false
+        #expect(!catalog.sections(query: "").contains { $0.id == "common" })
+    }
+
     @Test func roundTripConfiguration() throws {
         var catalog = SSHCatalog()
         catalog.servers = [server()]

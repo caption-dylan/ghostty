@@ -5,10 +5,12 @@ directory is required. The launcher uses the existing native terminal surfaces,
 tabs, windows and splits. Session labels report process state, not authenticated
 connection success.
 
-- Add/edit/delete servers and groups; favorites and frequent connections;
+- Add/edit/delete servers and groups; explicit favorites and connection-count sorting;
   multi-keyword search and manual ordering via drag handles or up/down buttons; select a server and press Return.
 - The SSH launcher uses the Projects search field and a single lazy adaptive card grid
-  (356-point minimum card width). Frequent servers and group headers remain separate;
+  (356-point minimum card width). Only explicitly starred servers appear in Favorites;
+  connecting to a server never adds it to Favorites or changes its group.
+  Favorites are shortcuts to servers in their original groups;
   server actions stay visible and cards use lightweight hover/selection borders.
 - Launch in tab, window or right split (new tab fallback when no terminal exists).
 - Open session lists, focus, close, or start a fresh connection.

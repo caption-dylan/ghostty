@@ -207,13 +207,14 @@ struct SSHCatalog: Codable, Sendable {
             return order == .orderedSame ? a.id.uuidString < b.id.uuidString : order == .orderedAscending
         }
         var result: [Section] = []
-        let common = matches.filter { $0.favorite || $0.connectCount > 0 }.sorted {
-            if $0.favorite != $1.favorite { return $0.favorite }
+        // Only explicit favorites belong in the top section. Connection history
+        // affects ordering, never membership or the server's original group.
+        let common = matches.filter { $0.favorite }.sorted {
             if $0.connectCount != $1.connectCount { return $0.connectCount > $1.connectCount }
             return $0.id.uuidString < $1.id.uuidString
         }
         if settings.showFrequent, !common.isEmpty {
-            result.append(.init(id: "common", group: nil, title: "Frequent servers", servers: Array(common.prefix(10))))
+            result.append(.init(id: "common", group: nil, title: "Favorites", servers: Array(common.prefix(10))))
         }
         let grouped = Dictionary(grouping: ordered, by: \.groupId)
         for group in groups {
