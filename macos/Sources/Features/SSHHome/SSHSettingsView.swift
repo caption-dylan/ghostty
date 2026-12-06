@@ -47,6 +47,7 @@ struct SSHSettingsView: View {
             }
         }
         .task {
+            SSHTextEditing.install()
             await store.load()
             settings = store.catalog.settings
             sort = store.catalog.sort

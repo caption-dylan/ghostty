@@ -119,11 +119,14 @@ struct SSHHomeView: View {
         .padding(16)
         .frame(minWidth: 480, minHeight: 320)
         .background(Color(nsColor: .windowBackgroundColor))
-        .task { await store.load() }
+        .task {
+            SSHTextEditing.install()
+            await store.load()
+        }
         .sheet(isPresented: $showSettings) {
-            VStack(alignment: .trailing) {
+            VStack(spacing: 12) {
+                SSHDialogHeader("SSH Settings", disabled: store.busy) { showSettings = false }
                 SSHSettingsView(store: store)
-                Button("Close") { showSettings = false }.keyboardShortcut(.cancelAction)
             }
             .padding(20)
             .frame(width: 460)
@@ -356,7 +359,12 @@ private struct SSHServerEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("SSH Server").font(.headline)
+            SSHDialogHeader(store.catalog.servers.contains { $0.id == server.id } ? "Edit SSH Server" : "Add SSH Server",
+                            disabled: store.busy) {
+                password = ""
+                store.error = nil
+                dismiss()
+            }
             Form {
                 TextField("Name", text: $server.name)
                 Picker("Group", selection: $server.groupId) {
@@ -425,8 +433,6 @@ private struct SSHServerEditor: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel") { store.error = nil; dismiss() }
-                    .keyboardShortcut(.cancelAction)
                 Button("Save and Connect") { save(connectAfter: true) }
                     .disabled(server.validationError != nil || store.busy)
                 Button("Save") { save(connectAfter: false) }
@@ -488,12 +494,15 @@ private struct SSHGroupEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("SSH Group").font(.headline)
+            SSHDialogHeader(store.catalog.groups.contains { $0.id == group.id } ? "Edit SSH Group" : "Add SSH Group",
+                            disabled: store.busy) {
+                store.error = nil
+                dismiss()
+            }
             TextField("Name", text: $group.name)
             if let error = store.error { Text(error).font(.caption).foregroundStyle(.secondary) }
             HStack {
                 Spacer()
-                Button("Cancel") { store.error = nil; dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") {
                     Task {
                         store.error = nil

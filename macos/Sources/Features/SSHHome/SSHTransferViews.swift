@@ -17,7 +17,7 @@ struct SSHImportView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Import SSH servers").font(.headline)
+            SSHDialogHeader("Import SSH Servers", disabled: parsing || store.busy) { clear(); dismiss() }
             HStack {
                 Button("Open file…") { openFile() }.disabled(store.busy || parsing)
                 Button("Read ~/.ssh/config") { readConfig() }.disabled(store.busy || parsing)
@@ -63,7 +63,6 @@ struct SSHImportView: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel") { clear(); dismiss() }.keyboardShortcut(.cancelAction).disabled(parsing || store.busy)
                 if previewed {
                     Button("Start over") { clear() }
                     Button("Import") {
@@ -175,7 +174,7 @@ struct SSHExportView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Export SSH configuration").font(.headline)
+            SSHDialogHeader("Export SSH Configuration") { dismiss() }
             Picker("Scope", selection: $scope) {
                 Text("All servers").tag("all")
                 ForEach(store.catalog.groups) { Text($0.name).tag("group:" + $0.id.uuidString) }
@@ -190,7 +189,6 @@ struct SSHExportView: View {
             if let result { Text(result).font(.caption) }
             HStack {
                 Spacer()
-                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Export…") { export() }.keyboardShortcut(.defaultAction)
             }
         }
