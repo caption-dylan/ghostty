@@ -244,6 +244,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     static var preferredTabParent: NSWindow? {
         func canParentTab(_ window: NSWindow) -> Bool {
             window.windowController is TerminalController || window.windowController is ProjectHomeController
+                || window.windowController is SSHHomeController
         }
 
         for window in [NSApp.keyWindow, NSApp.mainWindow].compactMap({ $0 }) {
@@ -368,13 +369,15 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         tree: SplitTree<Ghostty.SurfaceView>,
         position: NSPoint? = nil,
         confirmUndo: Bool = true,
-        inheritBackgroundOpacity: Bool? = nil
+        inheritBackgroundOpacity: Bool? = nil,
+        projectName: String? = nil
     ) -> TerminalController {
         // Calculate the target frame based on the tree's view bounds
         // before moving into the new window
         let treeSize: CGSize? = tree.root?.viewBounds()
 
         let c = TerminalController.init(ghostty, withSurfaceTree: tree)
+        c.projectName = projectName
         if let inheritBackgroundOpacity {
             c.isBackgroundOpaque = inheritBackgroundOpacity
         }
@@ -425,7 +428,8 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
                     _ = TerminalController.newWindow(
                         ghostty,
                         tree: tree,
-                        inheritBackgroundOpacity: inheritBackgroundOpacity
+                        inheritBackgroundOpacity: inheritBackgroundOpacity,
+                        projectName: projectName
                     )
                 }
             }
@@ -442,7 +446,8 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     ) -> TerminalController? {
         // Projects is a genuine native tab, even without a terminal surface.
         guard let parent,
-              parent.windowController is TerminalController || parent.windowController is ProjectHomeController else {
+              parent.windowController is TerminalController || parent.windowController is ProjectHomeController
+                || parent.windowController is SSHHomeController else {
             return newWindow(
                 ghostty, withBaseConfig: baseConfig, withParent: parent, projectName: projectName)
         }
@@ -1259,6 +1264,9 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
     }
 
     override func windowWillClose(_ notification: Notification) {
+        if surfaceTree.contains(where: { $0.sshServerId != nil }) {
+            SSHSessions.shared.changed(excluding: self)
+        }
         super.windowWillClose(notification)
         cancelPendingInitialPresentation()
         self.relabelTabs()

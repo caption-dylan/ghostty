@@ -42,7 +42,13 @@ class BaseTerminalController: NSWindowController,
 
     /// The currently focused surface.
     var focusedSurface: Ghostty.SurfaceView? {
-        didSet { syncFocusToSurfaceTree() }
+        didSet {
+            syncFocusToSurfaceTree()
+            if let directory = focusedSurface?.pwd {
+                updateDirectoryProjectName(directory)
+            }
+            if oldValue?.sshServerName != focusedSurface?.sshServerName { applyTitleToWindow() }
+        }
     }
 
     /// The tree of splits within this terminal window.
@@ -50,6 +56,10 @@ class BaseTerminalController: NSWindowController,
         didSet {
             Self.updateSurfaceControllers(self, from: oldValue, to: surfaceTree)
             surfaceTreeDidChange(from: oldValue, to: surfaceTree)
+            if oldValue.contains(where: { $0.sshServerId != nil })
+                || surfaceTree.contains(where: { $0.sshServerId != nil }) {
+                Task { @MainActor in SSHSessions.shared.changed() }
+            }
         }
     }
 
@@ -114,9 +124,19 @@ class BaseTerminalController: NSWindowController,
         }
     }
 
+    /// The project inferred from the focused terminal's directory, updated only
+    /// on working-directory/focus changes. Explicit launcher names stay fixed.
+    private var directoryProjectName: String?
+    private var titleProjectName: String? {
+        projectName ?? focusedSurface?.sshServerName ?? directoryProjectName
+    }
+
     /// The editable part of the title, without the fixed project prefix.
     var editableTabTitle: String {
-        titleOverride ?? (projectName == nil ? window?.title ?? lastComputedTitle : lastComputedTitle)
+        let title = titleOverride ?? (titleProjectName == nil ? window?.title ?? lastComputedTitle : lastComputedTitle)
+        guard let name = titleProjectName else { return title }
+        let prefix = name + " | "
+        return title.hasPrefix(prefix) ? String(title.dropFirst(prefix.count)) : title
     }
 
     /// The last computed title from the focused surface (without the override).
@@ -165,6 +185,9 @@ class BaseTerminalController: NSWindowController,
         guard let ghostty_app = ghostty.app else { preconditionFailure("app must be loaded") }
         self.surfaceTree = tree ?? .init(view: Ghostty.SurfaceView(ghostty_app, baseConfig: base))
         Self.updateSurfaceControllers(self, from: .init(), to: surfaceTree)
+        directoryProjectName = ProjectHome.projectName(
+            forDirectory: base?.workingDirectory ?? surfaceTree.first(where: { _ in true })?.pwd,
+            rootDirectory: ghostty.config.macosProjectHomeDirectory)
 
         // Setup our bell state for the window
         setupBellNotificationPublisher()
@@ -653,6 +676,7 @@ class BaseTerminalController: NSWindowController,
 
         // Update our derived config
         self.derivedConfig = DerivedConfig(config)
+        updateDirectoryProjectName(focusedSurface?.pwd)
     }
 
     @objc private func ghosttyCommandPaletteDidToggle(_ notification: Notification) {
@@ -847,13 +871,15 @@ class BaseTerminalController: NSWindowController,
             undoManager?.endUndoGrouping()
         }
 
+        let detachedProjectName = target.sshServerName ?? projectName
         replaceSurfaceTree(removedTree, moveFocusFrom: oldFocusedSurface)
         _ = TerminalController.newWindow(
             ghostty,
             tree: newTree,
             position: notification.userInfo?[Notification.Name.ghosttySurfaceDragEndedNoTargetPointKey] as? NSPoint,
             confirmUndo: false,
-            inheritBackgroundOpacity: isBackgroundOpaque)
+            inheritBackgroundOpacity: isBackgroundOpaque,
+            projectName: detachedProjectName)
     }
 
     // MARK: Local Events
@@ -900,6 +926,14 @@ class BaseTerminalController: NSWindowController,
         // closed surfaces.
         if let titleSurface = focusedSurface ?? lastFocusedSurface,
            surfaceTree.contains(titleSurface) {
+            // Infer ordinary terminal project names even for tabs that were not
+            // created by the Projects launcher. Do not poll the filesystem.
+            titleSurface.$pwd
+                .removeDuplicates()
+                .compactMap { $0 }
+                .sink { [weak self] in self?.updateDirectoryProjectName($0) }
+                .store(in: &focusedSurfaceCancellables)
+
             // If we have a surface, we want to listen for title changes.
             titleSurface.$title
                 .combineLatest(titleSurface.$bell)
@@ -926,6 +960,16 @@ class BaseTerminalController: NSWindowController,
         applyTitleToWindow()
     }
 
+    func refreshSSHSessionTitle() { applyTitleToWindow() }
+
+    private func updateDirectoryProjectName(_ directory: String?) {
+        let next = ProjectHome.projectName(
+            forDirectory: directory, rootDirectory: ghostty.config.macosProjectHomeDirectory)
+        guard next != directoryProjectName else { return }
+        directoryProjectName = next
+        applyTitleToWindow()
+    }
+
     private func applyTitleToWindow() {
         guard let window else { return }
 
@@ -938,7 +982,8 @@ class BaseTerminalController: NSWindowController,
             title = lastComputedTitle
         }
 
-        window.title = ProjectHome.tabTitle(projectName: projectName, title: title)
+        let formatted = ProjectHome.tabTitle(projectName: titleProjectName, title: title)
+        if window.title != formatted { window.title = formatted }
     }
 
     func pwdDidChange(to: URL?) {

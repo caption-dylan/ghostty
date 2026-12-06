@@ -7,7 +7,22 @@ enum ProjectHome {
     static func tabTitle(projectName: String?, title: String) -> String {
         guard let projectName, !projectName.isEmpty else { return title }
         if title.isEmpty || title == projectName { return projectName }
-        return "\(projectName) | \(title)"
+        let prefix = projectName + " | "
+        if title.hasPrefix(prefix) { return title }
+        return prefix + title
+    }
+
+    /// Infer the same first-level project name used by the Projects launcher.
+    /// This is lexical path matching only: no filesystem scans during title changes.
+    static func projectName(forDirectory directory: String?, rootDirectory: String?) -> String? {
+        guard let directory, directory.hasPrefix("/"), let rootDirectory else { return nil }
+        let root = (rootDirectory as NSString).expandingTildeInPath
+        guard root.hasPrefix("/") else { return nil }
+        let rootParts = URL(fileURLWithPath: root).standardizedFileURL.pathComponents
+        let parts = URL(fileURLWithPath: directory).standardizedFileURL.pathComponents
+        guard parts.count > rootParts.count,
+              parts.starts(with: rootParts) else { return nil }
+        return parts[rootParts.count]
     }
 
     struct Configuration {
@@ -374,19 +389,26 @@ private struct ProjectHomeCardRowLayout: Layout {
     }
 }
 
-private struct ProjectHomeSearchField: View {
+/// Shared launcher search field. Keep the focus and resting borders consistent.
+struct ProjectHomeSearchField: View {
     @Binding var text: String
+    let prompt: String
     @FocusState private var focused: Bool
+
+    init(text: Binding<String>, prompt: String = "Search projects") {
+        self._text = text
+        self.prompt = prompt
+    }
 
     var body: some View {
         HStack(spacing: ProjectHomeDesign.sectionSpacing) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            TextField("Search projects", text: $text)
+            TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .focused($focused)
-                .accessibilityLabel("Search projects")
+                .accessibilityLabel(prompt)
             if !text.isEmpty {
                 Button {
                     text = ""
@@ -704,7 +726,7 @@ final class ProjectHomeController: NSWindowController, NSWindowDelegate {
         openControllers.forEach { $0.model.reload() }
     }
 
-    static func show(from parent: TerminalWindow) {
+    static func show(from parent: NSWindow) {
         guard ProjectHome.configuration() != nil else { return }
         if let existing = parent.tabGroup?.windows.first(where: { $0.windowController is ProjectHomeController }),
            let controller = existing.windowController as? ProjectHomeController {
@@ -724,7 +746,7 @@ final class ProjectHomeController: NSWindowController, NSWindowDelegate {
         _ = controller.showWindowSafely(nil)
     }
 
-    private init(parent: TerminalWindow) {
+    private init(parent: NSWindow) {
         let window = NSWindow(
             contentRect: parent.frame,
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -755,8 +777,15 @@ final class ProjectHomeController: NSWindowController, NSWindowDelegate {
         newTabButton.isBordered = false
         newTabButton.toolTip = "New Tab"
         newTabButton.setAccessibilityLabel("New Tab")
-        newTabButton.frame = NSRect(x: 32, y: 0, width: 32, height: 28)
-        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 64, height: 28))
+        newTabButton.frame = NSRect(x: 64, y: 0, width: 32, height: 28)
+        let sshButton = NSButton(
+            image: NSImage(systemSymbolName: "server.rack", accessibilityDescription: "SSH") ?? NSImage(),
+            target: self, action: #selector(showSSHHome(_:)))
+        sshButton.isBordered = false
+        sshButton.toolTip = "SSH"
+        sshButton.frame = NSRect(x: 32, y: 0, width: 32, height: 28)
+        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 96, height: 28))
+        accessory.addSubview(sshButton)
         accessory.addSubview(homeButton)
         accessory.addSubview(newTabButton)
         homeAccessory.layoutAttribute = .left
@@ -772,6 +801,11 @@ final class ProjectHomeController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         Self.openControllers.removeAll { $0 === self }
+    }
+
+    @objc private func showSSHHome(_ sender: Any?) {
+        guard let window else { return }
+        SSHHomeController.show(from: window)
     }
 
     @objc private func refreshHome(_ sender: Any?) {

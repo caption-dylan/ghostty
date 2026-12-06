@@ -2,6 +2,11 @@ import AppKit
 import Cocoa
 import GhosttyKit
 
+// Handle our restricted, one-use OpenSSH helper before initializing the GUI/core.
+if let status = SSHAskPass.runHelperIfNeeded() {
+    exit(status)
+}
+
 // Initialize Ghostty global state. We do this once right away because the
 // CLI APIs require it and it lets us ensure it is done immediately for the
 // rest of the app.

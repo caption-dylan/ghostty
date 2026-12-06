@@ -13,6 +13,23 @@ import Testing
         #expect(ProjectHome.tabTitle(projectName: nil, title: "zsh") == "zsh")
     }
 
+    @Test func titleFormattingDoesNotRepeatProjectPrefix() {
+        #expect(ProjectHome.tabTitle(projectName: "PCUU", title: "PCUU | zsh") == "PCUU | zsh")
+        #expect(ProjectHome.tabTitle(projectName: "PCUU", title: "PCUU API") == "PCUU | PCUU API")
+    }
+
+    @Test func ordinaryTerminalTabsInferProjectFromWorkingDirectory() {
+        let root = "/Projects"
+        #expect(ProjectHome.projectName(forDirectory: "/Projects/PCUU/api/src", rootDirectory: root) == "PCUU")
+        #expect(ProjectHome.projectName(forDirectory: "/Projects/PCUU", rootDirectory: root) == "PCUU")
+        #expect(ProjectHome.projectName(forDirectory: "/Projects/PCUU/../Baf/api", rootDirectory: root) == "Baf")
+        #expect(ProjectHome.projectName(forDirectory: "/ProjectsOther/PCUU", rootDirectory: root) == nil)
+        #expect(ProjectHome.projectName(forDirectory: root, rootDirectory: root) == nil)
+        #expect(ProjectHome.projectName(forDirectory: "/tmp", rootDirectory: root) == nil)
+        #expect(ProjectHome.projectName(forDirectory: "relative/path", rootDirectory: root) == nil)
+        #expect(ProjectHome.projectName(forDirectory: "/Projects/PCUU", rootDirectory: nil) == nil)
+    }
+
     @Test func missingDirectoryConfigurationHidesHome() throws {
         let config = try TemporaryConfig("")
         #expect(ProjectHome.configuration(from: config) == nil)

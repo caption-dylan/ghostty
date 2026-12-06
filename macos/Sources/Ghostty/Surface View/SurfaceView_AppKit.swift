@@ -8,6 +8,9 @@ import GhosttyKit
 extension Ghostty {
     /// The NSView implementation for a terminal surface.
     class SurfaceView: OSSurfaceView, Codable, Identifiable {
+        // Runtime-only launcher identity, never a credential or restored session.
+        var sshServerId: UUID?
+        var sshServerName: String?
         // The current title of the surface as defined by the pty. This can be
         // changed with escape codes.
         @Published private(set) var title: String = "" {
