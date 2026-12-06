@@ -11,6 +11,8 @@ struct SSHHomeView: View {
     @State private var deletingServer: SSHServer?
     @State private var deletingGroup: SSHGroup?
     @State private var confirmingDelete = false
+    @State private var showImport = false
+    @State private var showExport = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -40,6 +42,9 @@ struct SSHHomeView: View {
                         store.vaultUnlocked ? "Lock password vault" : "Unlock password vault") {
                     Task { await store.toggleVault() }
                 }
+                SSHIcon("text.viewfinder", "Quick recognition") { showImport = true }
+                SSHIcon("square.and.arrow.down", "Import configuration") { showImport = true }
+                SSHIcon("square.and.arrow.up", "Export configuration") { showExport = true }
                 SSHIcon("folder.badge.plus", "Add group") { editingGroup = SSHGroup() }
                 SSHIcon("plus", "Add server") { editingServer = SSHServer() }
             }
@@ -96,6 +101,8 @@ struct SSHHomeView: View {
         .frame(minWidth: 480, minHeight: 320)
         .background(Color(nsColor: .windowBackgroundColor))
         .task { await store.load() }
+        .sheet(isPresented: $showImport) { SSHImportView(store: store) }
+        .sheet(isPresented: $showExport) { SSHExportView(store: store) }
         .sheet(item: $editingServer) { server in
             SSHServerEditor(server: server, store: store, connect: connect)
         }

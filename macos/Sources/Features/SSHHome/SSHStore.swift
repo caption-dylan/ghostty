@@ -191,6 +191,57 @@ final class SSHStore: ObservableObject {
         }
     }
 
+    func importCandidates(_ candidates: [SSHImportCandidate], conflict: SSHConfigParser.Conflict) async -> Bool {
+        guard ready, !busy, !candidates.isEmpty else { return false }
+        busy = true
+        defer { busy = false }
+        var next = catalog
+        do {
+            for candidate in candidates {
+                var server = candidate.server
+                guard server.validationError == nil else { throw CocoaError(.fileReadCorruptFile) }
+                let matching = next.servers.firstIndex { $0.matchingIdentity == server.matchingIdentity }
+                if let matching, conflict == .skip { continue }
+                if !candidate.group.isEmpty {
+                    if let group = next.groups.first(where: { $0.name == candidate.group }) {
+                        server.groupId = group.id
+                    } else {
+                        let group = SSHGroup(name: candidate.group)
+                        next.groups.append(group)
+                        server.groupId = group.id
+                    }
+                } else if let groupId = server.groupId, !next.groups.contains(where: { $0.id == groupId }) {
+                    server.groupId = nil
+                }
+                if let matching, conflict == .update {
+                    let existing = next.servers[matching]
+                    server.id = existing.id
+                    server.favorite = existing.favorite
+                    server.connectCount = existing.connectCount
+                    server.lastConnectedAt = existing.lastConnectedAt
+                    if existing.credentialContext != server.credentialContext {
+                        next.credentials.removeValue(forKey: existing.id.uuidString)
+                    }
+                } else {
+                    server.id = UUID()
+                }
+                if let password = candidate.password, !password.isEmpty {
+                    server.authentication = .password
+                    next.credentials[server.id.uuidString] = try await vault.seal(
+                        password, for: server, hasCredentials: !next.credentials.isEmpty)
+                }
+                if let matching, conflict == .update { next.servers[matching] = server }
+                else { next.servers.append(server) }
+            }
+            vaultUnlocked = await vault.isUnlocked
+            return await persist(next)
+        } catch {
+            vaultUnlocked = await vault.isUnlocked
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
     private func refresh() {
         sections = catalog.sections(query: query)
     }
