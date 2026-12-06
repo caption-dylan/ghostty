@@ -1,6 +1,6 @@
 import Foundation
 
-/// Persist connection metadata only. OpenSSH handles passwords and private key passphrases.
+/// Persist connection metadata only. Saved passwords are encrypted separately.
 struct SSHServer: Codable, Identifiable, Sendable {
     enum Authentication: String, Codable, CaseIterable, Identifiable, Sendable {
         case standard, password, identityFile, agent, configAlias
@@ -87,6 +87,30 @@ struct SSHServer: Codable, Identifiable, Sendable {
         default: break
         }
         return args + ["--", host]
+    }
+
+    /// Automated login intentionally bypasses local SSH config, aliases, proxies,
+    /// multiplexing and keyboard-interactive. Only the explicit verified target
+    /// receives a single password prompt.
+    func savedPasswordArguments(settings: SSHPreferences) -> [String]? {
+        guard validationError == nil, authentication == .password, !username.isEmpty else { return nil }
+        return ["/usr/bin/ssh", "-F", "/dev/null",
+                "-o", "StrictHostKeyChecking=yes",
+                "-o", "PreferredAuthentications=password",
+                "-o", "PubkeyAuthentication=no",
+                "-o", "KbdInteractiveAuthentication=no",
+                "-o", "NumberOfPasswordPrompts=1",
+                "-o", "ControlMaster=no",
+                "-o", "ControlPath=none",
+                "-o", "ForwardAgent=no",
+                "-o", "ConnectTimeout=\(max(1, settings.timeout))",
+                "-o", "ServerAliveInterval=\(max(0, settings.keepAliveInterval))",
+                "-o", "ServerAliveCountMax=\(max(1, settings.keepAliveCount))",
+                "-p", String(port), "-l", username, "--", host]
+    }
+
+    static func shellCommand(_ args: [String]) -> String {
+        args.map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }.joined(separator: " ")
     }
 
     /// SurfaceConfiguration accepts a shell command string, not argv.
@@ -228,4 +252,10 @@ struct SSHPreferences: Codable, Sendable {
     var keepAliveCount = 3
     var showFrequent = true
     var rememberCollapsed = true
+    // Optional for backwards-compatible decoding of existing preferences.
+    var automaticPasswordLogin: Bool?
+    var useSavedPassword: Bool {
+        get { automaticPasswordLogin ?? true }
+        set { automaticPasswordLogin = newValue }
+    }
 }

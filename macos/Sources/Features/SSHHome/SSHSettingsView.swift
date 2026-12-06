@@ -28,7 +28,8 @@ struct SSHSettingsView: View {
                 Toggle("Remember collapsed groups", isOn: $settings.rememberCollapsed)
                 Text("SSH config aliases retain their existing OpenSSH connection settings.")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("Passwords are entered manually. No automatic reconnection, startup connection or vault unlock.")
+                Toggle("Use saved SSH passwords automatically", isOn: $settings.useSavedPassword)
+                Text("Automatic login requires an explicit user and a trusted host. New hosts use interactive authentication. Turn this off for MFA, proxy or custom SSH config.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let error = store.error { Text(error).font(.caption).foregroundStyle(.secondary) }

@@ -413,7 +413,7 @@ private struct SSHServerEditor: View {
                             }
                         }
                     }
-                    Text("OpenSSH prompts for authentication in the terminal. Copy passwords only when needed; clipboard contents are visible to other apps.").font(.caption)
+                    Text("Saved passwords can be used automatically for trusted direct hosts. New hosts and MFA require interactive login. Clipboard contents are visible to other apps.").font(.caption)
                 }
                 if store.hasPassword(server) {
                     Toggle("Remove saved password", isOn: $removePassword)

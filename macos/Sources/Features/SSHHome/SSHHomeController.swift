@@ -6,6 +6,7 @@ import SwiftUI
 final class SSHHomeController: NSWindowController, NSWindowDelegate {
     private static var openControllers: [SSHHomeController] = []
     private let store = SSHStore.shared
+    private var preparingConnection = false
 
     static func show(from parent: NSWindow) {
         if let existing = parent.tabGroup?.windows.first(where: { $0.windowController is SSHHomeController }) {
@@ -77,8 +78,35 @@ final class SSHHomeController: NSWindowController, NSWindowDelegate {
     }
 
     private func connect(_ server: SSHServer, mode: SSHLaunchMode?) {
-        guard let app = NSApp.delegate as? AppDelegate, let window, !store.busy,
-              let command = server.command(settings: store.catalog.settings) else { return }
+        guard !store.busy, !preparingConnection else { return }
+        let settings = store.catalog.settings
+        guard let manual = server.command(settings: settings) else { return }
+        guard settings.useSavedPassword, server.authentication == .password, store.hasPassword(server) else {
+            launch(server, mode: mode, command: manual)
+            return
+        }
+        preparingConnection = true
+        Task {
+            defer { preparingConnection = false }
+            // Untrusted/new hosts must go through OpenSSH's interactive trust check.
+            let known = await Task.detached { SSHAskPass.hasKnownHost(server) }.value
+            guard known else {
+                launch(server, mode: mode, command: manual)
+                return
+            }
+            guard let password = await store.revealPassword(server) else {
+                launch(server, mode: mode, command: manual)
+                return
+            }
+            let automatic = await Task.detached {
+                SSHAskPass.prepare(server: server, password: password, settings: settings)
+            }.value
+            launch(server, mode: mode, command: automatic ?? manual)
+        }
+    }
+
+    private func launch(_ server: SSHServer, mode: SSHLaunchMode?, command: String) {
+        guard let app = NSApp.delegate as? AppDelegate, let window else { return }
         var config = Ghostty.SurfaceConfiguration()
         config.command = command
         config.workingDirectory = NSHomeDirectory()

@@ -17,10 +17,17 @@ connection success.
   catalog transaction, not in per-server Keychain items.
 - Saved passwords can be explicitly revealed or copied in the editor. Changing the target
   requires a new password or removal; deleting a server removes its ciphertext.
-- No automatic credential submission: OpenSSH prompts interactively, including
-  host trust, password, passphrase and MFA. No password in argv, environment,
-  terminal injection or export. A validated, packaged AskPass helper and
-  authenticated session IPC would be necessary before enabling automatic login.
+- Saved passwords are automatically supplied for explicit users on previously
+  trusted direct hosts using a short-lived, owner-only Unix socket. The app
+  executable enters helper mode before GUI/core initialization. The broker
+  verifies same-user peer PID, executable path, launcher ancestry and the
+  registered OpenSSH parent, allows one exact password prompt, and expires
+  after 60 seconds. Automatic mode uses strict host-key checking, ignores
+  SSH config, disables multiplexing and keyboard-interactive. New hosts,
+  missing credentials and disabled automatic mode use interactive OpenSSH.
+  An incorrect password or changed host key fails the automatic attempt;
+  switch off automatic mode for manual retry. No password in argv, environment,
+  terminal input or files. Signed-build integration tests are still required.
 - Imported local aliases delegate complex configuration to OpenSSH at connection
   time; bounded recursive Include enumeration reads regular files under ~/.ssh.
   Unsupported paths/directives/blocks are not executed by the importer.
