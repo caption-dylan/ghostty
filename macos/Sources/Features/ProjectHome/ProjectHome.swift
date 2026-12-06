@@ -377,8 +377,13 @@ private struct ProjectHomeCardRowLayout: Layout {
 /// Shared launcher search field. Keep the focus and resting borders consistent.
 struct ProjectHomeSearchField: View {
     @Binding var text: String
-    var prompt = "Search projects"
+    let prompt: String
     @FocusState private var focused: Bool
+
+    init(text: Binding<String>, prompt: String = "Search projects") {
+        self._text = text
+        self.prompt = prompt
+    }
 
     var body: some View {
         HStack(spacing: ProjectHomeDesign.sectionSpacing) {
