@@ -92,6 +92,31 @@ import Testing
         #expect(!catalog.sections(query: "").contains { $0.id == "common" })
     }
 
+    @Test func emptyGroupsAreHiddenWithoutChangingCatalog() {
+        var catalog = SSHCatalog()
+        let originalGroupIDs = catalog.groups.map(\.id)
+        #expect(catalog.sections(query: "").isEmpty)
+
+        var grouped = server("Database")
+        grouped.groupId = catalog.groups[0].id
+        catalog.servers = [grouped]
+        #expect(catalog.sections(query: "").map(\.id) == [originalGroupIDs[0].uuidString])
+        #expect(catalog.sections(query: "Production").isEmpty)
+
+        catalog.groups[0].collapsed = true
+        #expect(catalog.sections(query: "").first?.group?.collapsed == true)
+        #expect(catalog.sections(query: "").first?.servers.count == 1)
+
+        let ungrouped = server("Standalone")
+        catalog.servers.append(ungrouped)
+        #expect(catalog.sections(query: "Standalone").map(\.id) == ["ungrouped"])
+        #expect(catalog.sections(query: "").map(\.id) == [originalGroupIDs[0].uuidString, "ungrouped"])
+
+        catalog.servers.removeAll()
+        #expect(catalog.sections(query: "").isEmpty)
+        #expect(catalog.groups.map(\.id) == originalGroupIDs)
+    }
+
     @Test func roundTripConfiguration() throws {
         var catalog = SSHCatalog()
         catalog.servers = [server()]

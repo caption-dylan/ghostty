@@ -11,6 +11,8 @@ connection success.
   (356-point minimum card width). Only explicitly starred servers appear in Favorites;
   connecting to a server never adds it to Favorites or changes its group.
   Favorites are shortcuts to servers in their original groups;
+  empty groups and groups without matching search results have no header.
+  The toolbar group menu retains access to every saved group, including empty groups.
   server actions stay visible and cards use lightweight hover/selection borders.
 - Launch in tab, window or right split (new tab fallback when no terminal exists).
 - Open session lists, focus, close, or start a fresh connection.

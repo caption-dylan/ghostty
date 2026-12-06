@@ -58,7 +58,7 @@ struct SSHHomeView: View {
                 SSHIcon("text.viewfinder", "Quick recognition") { showImport = true }
                 SSHIcon("square.and.arrow.down", "Import configuration") { showImport = true }
                 SSHIcon("square.and.arrow.up", "Export configuration") { showExport = true }
-                SSHIcon("folder.badge.plus", "Add group") { editingGroup = SSHGroup() }
+                groupMenu
                 SSHIcon("gearshape", "SSH settings") { showSettings = true }
                 SSHIcon("plus", "Add server") { editingServer = store.catalog.newServer() }
             }
@@ -77,7 +77,8 @@ struct SSHHomeView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if store.sections.isEmpty {
-                Text("No matching servers").foregroundStyle(.secondary)
+                Text(store.catalog.servers.isEmpty ? "No SSH servers" : "No matching servers")
+                    .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
@@ -157,6 +158,36 @@ struct SSHHomeView: View {
         } message: {
             Text(store.error ?? "")
         }
+    }
+
+    // Empty groups have no section header, so retain a management entry in the toolbar.
+    private var groupMenu: some View {
+        Menu {
+            Button("Add group") { editingGroup = SSHGroup() }
+            if !store.catalog.groups.isEmpty {
+                Divider()
+                ForEach(store.catalog.groups) { group in
+                    Menu(group.name) {
+                        Button("Add server") { editingServer = store.catalog.newServer(groupId: group.id) }
+                        Button("Edit group") { editingGroup = group }
+                        if store.catalog.sort == .manual {
+                            Button("Move up") { Task { await store.moveGroup(group, by: -1) } }
+                            Button("Move down") { Task { await store.moveGroup(group, by: 1) } }
+                        }
+                        Button("Delete group", role: .destructive) {
+                            deletingGroup = group
+                            confirmingDelete = true
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "folder.badge.plus")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Manage groups")
+        .accessibilityLabel("Manage groups")
     }
 
     private func serverCard(_ server: SSHServer, in section: SSHCatalog.Section) -> some View {

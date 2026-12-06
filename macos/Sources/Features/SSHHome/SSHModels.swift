@@ -219,12 +219,12 @@ struct SSHCatalog: Codable, Sendable {
         let grouped = Dictionary(grouping: ordered, by: \.groupId)
         for group in groups {
             let items = grouped[group.id] ?? []
-            if terms.isEmpty || !items.isEmpty {
+            if !items.isEmpty {
                 result.append(.init(id: group.id.uuidString, group: group, title: group.name, servers: items))
             }
         }
         let ungrouped = ordered.filter { $0.groupId.flatMap { names[$0] } == nil }
-        if terms.isEmpty || !ungrouped.isEmpty {
+        if !ungrouped.isEmpty {
             result.append(.init(id: "ungrouped", group: nil, title: "Ungrouped", servers: ungrouped))
         }
         return result
